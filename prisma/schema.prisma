@@ -26,6 +26,34 @@ enum CategoriaItem {
   ETC
 }
 
+model Usuario {
+  id             String   @id @default(uuid())
+  apelido        String   @unique
+  senhaHash      String
+  eventosCriados Evento[] @relation("CriadorEvento")
+  eventosGeridos Evento[] @relation("GestoresEvento")
+  createdAt      DateTime @default(now())
+
+  @@map("usuarios")
+}
+
+model Evento {
+  id          String    @id @default(uuid())
+  nome        String
+  criadoPorId String
+  criadoPor   Usuario   @relation("CriadorEvento", fields: [criadoPorId], references: [id])
+  gestores    Usuario[] @relation("GestoresEvento")
+  alteradoPor String
+  itens       Item[]
+  pessoas     Pessoa[]
+  carros      Carro[]
+  refeicoes   Refeicao[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("eventos")
+}
+
 model Item {
   id           String        @id @default(uuid())
   nome         String
@@ -37,9 +65,13 @@ model Item {
   buscadoPor   Pessoa?       @relation("ItensBuscadosPorPessoa", fields: [buscadoPorId], references: [id], onDelete: SetNull)
   divididoPor  Pessoa[]      @relation("DivisaoItemPessoa")
   refeicoes    Refeicao[]
+  eventoId     String?
+  evento       Evento?       @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  alteradoPor  String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
+  @@index([eventoId])
   @@map("itens")
 }
 
@@ -56,9 +88,13 @@ model Pessoa {
   carros         Carro[]   @relation("PassageirosCarro")
   itensBuscando  Item[]    @relation("ItensBuscadosPorPessoa")
   itensDivididos Item[]    @relation("DivisaoItemPessoa")
+  eventoId       String?
+  evento         Evento?   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  alteradoPor    String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  @@index([eventoId])
   @@map("pessoas")
 }
 
@@ -69,9 +105,13 @@ model Carro {
   saidaDia    DiaEvento
   saidaHora   String
   passageiros Pessoa[]  @relation("PassageirosCarro")
+  eventoId    String?
+  evento      Evento?   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  alteradoPor String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  @@index([eventoId])
   @@map("carros")
 }
 
@@ -81,8 +121,12 @@ model Refeicao {
   dia               DiaEvento
   quantidadePessoas Int
   itens             Item[]
+  eventoId          String?
+  evento            Evento?   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  alteradoPor       String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
+  @@index([eventoId])
   @@map("refeicoes")
 }
