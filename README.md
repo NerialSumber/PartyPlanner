@@ -31,6 +31,14 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Next.js on Vercel needs no extra framework config. The Next.js preset build command is `next build`, which would skip Prisma Client generation. [`vercel.json`](vercel.json) sets the build command to `npm run build` (`prisma generate && next build`). The generated client is gitignored, so it has to be created on every build.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Set `DATABASE_URL` on the Vercel project. That is the only variable the app reads at runtime (`src/lib/prisma.ts`). On Vercel, point it at a pooled Postgres URL so serverless functions do not exhaust direct connections. Apply the schema once, from a machine that has the direct URL:
+
+```bash
+npx prisma migrate deploy
+```
+
+`prisma generate` does not connect to the database, so the build can succeed before `DATABASE_URL` exists. API routes fail until the variable is set and migrations have been applied.
+
+Production domains stay public when Deployment Protection is Standard Protection (preview URLs can still ask for a Vercel login). All Deployments protection puts a Vercel login in front of the production URL. Leave that off.
