@@ -53,7 +53,7 @@ const AREAS = [
   {
     title: "Financeiro",
     description:
-      "Veja quanto cada pessoa vai gastar e quem paga cada item.",
+      "Veja a estadia, a lista de compras e os gastos adicionais de cada pessoa.",
     href: "financeiro",
     icon: "💰",
     accentColor: "bg-indigo-50 text-indigo-600",

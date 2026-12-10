@@ -15,12 +15,15 @@ export type PessoaGasto = {
   valorPago: number;
 };
 
+export type OrigemLinha = "compra" | "gasto";
+
 export type LinhaGasto = {
   itemId: string;
   nome: string;
   centavos: number;
   sozinho: boolean;
   pessoas: number;
+  origem: OrigemLinha;
 };
 
 export type ResumoPessoa = {
@@ -29,6 +32,7 @@ export type ResumoPessoa = {
   estadiaCentavos: number;
   pagoCentavos: number;
   comprasCentavos: number;
+  gastosCentavos: number;
   totalCentavos: number;
   linhas: LinhaGasto[];
 };
@@ -42,7 +46,9 @@ export function reaisDeCentavos(centavos: number) {
 }
 
 export function subtotalCentavos(item: { preco: number; quantidade: number }) {
-  return Math.round(Number(item.preco || 0) * Number(item.quantidade || 0) * 100);
+  return Math.round(
+    Number(item.preco || 0) * Number(item.quantidade || 0) * 100,
+  );
 }
 
 export function partirCentavos(total: number, quantidade: number) {
@@ -65,36 +71,47 @@ export function cotasDoItem(item: ItemDivisivel) {
   }));
 }
 
+function linhasDaPessoa(
+  pessoaId: string,
+  itens: ItemDivisivel[],
+  origem: OrigemLinha,
+) {
+  const linhas: LinhaGasto[] = [];
+  let centavos = 0;
+  for (const item of itens) {
+    const cota = cotasDoItem(item).find((parte) => parte.pessoaId === pessoaId);
+    if (!cota) continue;
+    centavos += cota.centavos;
+    linhas.push({
+      itemId: item.id,
+      nome: item.nome,
+      centavos: cota.centavos,
+      sozinho: new Set(item.divididoPorIds).size === 1,
+      pessoas: new Set(item.divididoPorIds).size,
+      origem,
+    });
+  }
+  return { centavos, linhas };
+}
+
 export function resumoPorPessoa(
   pessoas: PessoaGasto[],
   itens: ItemDivisivel[],
+  gastos: ItemDivisivel[] = [],
 ): ResumoPessoa[] {
   return pessoas.map((pessoa) => {
-    const linhas: LinhaGasto[] = [];
-    let comprasCentavos = 0;
-    for (const item of itens) {
-      const cota = cotasDoItem(item).find(
-        (parte) => parte.pessoaId === pessoa.id,
-      );
-      if (!cota) continue;
-      comprasCentavos += cota.centavos;
-      linhas.push({
-        itemId: item.id,
-        nome: item.nome,
-        centavos: cota.centavos,
-        sozinho: new Set(item.divididoPorIds).size === 1,
-        pessoas: new Set(item.divididoPorIds).size,
-      });
-    }
+    const compras = linhasDaPessoa(pessoa.id, itens, "compra");
+    const extras = linhasDaPessoa(pessoa.id, gastos, "gasto");
     const estadiaCentavos = centavosDeReais(pessoa.valorAPagar);
     return {
       pessoaId: pessoa.id,
       nome: pessoa.nome,
       estadiaCentavos,
       pagoCentavos: centavosDeReais(pessoa.valorPago),
-      comprasCentavos,
-      totalCentavos: estadiaCentavos + comprasCentavos,
-      linhas,
+      comprasCentavos: compras.centavos,
+      gastosCentavos: extras.centavos,
+      totalCentavos: estadiaCentavos + compras.centavos + extras.centavos,
+      linhas: [...compras.linhas, ...extras.linhas],
     };
   });
 }
