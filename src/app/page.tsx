@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -40,6 +40,7 @@ export default function HomePage() {
   const [dias, setDias] = useState<DiaEdicao[]>([]);
   const [erroNome, setErroNome] = useState("");
   const [erroDias, setErroDias] = useState("");
+  const bloqueioGestor = useRef<string | null>(null);
 
   const {
     data: eventos = [],
@@ -50,7 +51,11 @@ export default function HomePage() {
     queryFn: fetchEventos,
   });
 
-  const { data: perfis = [] } = useQuery({
+  const {
+    data: perfis = [],
+    isFetching: buscandoPerfis,
+    isError: erroPerfis,
+  } = useQuery({
     queryKey: ["usuarios"],
     queryFn: fetchPerfis,
     enabled: aberto && Boolean(user),
@@ -96,6 +101,7 @@ export default function HomePage() {
     setErroDias("");
     setDias([novoDia(dataDeHoje())]);
     setGestorIds(user ? [user.id] : []);
+    bloqueioGestor.current = null;
     setAberto(true);
   }
 
@@ -114,7 +120,7 @@ export default function HomePage() {
       erro = "Não repita a mesma data.";
     }
     setErroDias(erro);
-    if (!nome.trim() || erro) return;
+    if (!nome.trim() || erro || bloqueioGestor.current) return;
     criar.mutate();
   }
 
@@ -262,17 +268,17 @@ export default function HomePage() {
             <SeletorDias dias={dias} onChange={setDias} />
             {erroDias && <p className="text-xs text-red-600">{erroDias}</p>}
           </div>
-          {perfis.length === 0 ? (
-            <p className="text-sm text-gray-500">Carregando apelidos...</p>
-          ) : (
-            <SeletorGestores
-              perfis={perfis}
-              selecionados={gestorIds}
-              onChange={setGestorIds}
-              fixos={user ? [user.id] : []}
-              rotuloFixo="você"
-            />
-          )}
+          <SeletorGestores
+            perfis={perfis}
+            jaEscolhidos={user ? [{ id: user.id, apelido: user.apelido }] : []}
+            selecionados={gestorIds}
+            onChange={setGestorIds}
+            fixos={user ? [user.id] : []}
+            rotuloFixo="você"
+            carregando={buscandoPerfis && perfis.length === 0}
+            erro={erroPerfis}
+            bloqueioRef={bloqueioGestor}
+          />
         </form>
       </Modal>
     </main>

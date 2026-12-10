@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-toastify";
@@ -70,10 +70,14 @@ function FormularioEvento({
   evento,
   eventoId,
   perfis,
+  carregandoPerfis,
+  erroPerfis,
 }: {
   evento: NonNullable<ReturnType<typeof useEvento>["evento"]>;
   eventoId: string;
   perfis: PerfilResumo[];
+  carregandoPerfis: boolean;
+  erroPerfis: boolean;
 }) {
   const queryClient = useQueryClient();
   const [nome, setNome] = useState(evento.nome);
@@ -85,6 +89,7 @@ function FormularioEvento({
   );
   const [erroNome, setErroNome] = useState("");
   const [erroDias, setErroDias] = useState("");
+  const bloqueioGestor = useRef<string | null>(null);
 
   const salvar = useMutation({
     mutationFn: async () => {
@@ -135,7 +140,7 @@ function FormularioEvento({
       erro = "Não repita a mesma data.";
     }
     setErroDias(erro);
-    if (!nome.trim() || erro) return;
+    if (!nome.trim() || erro || bloqueioGestor.current) return;
     salvar.mutate();
   }
 
@@ -156,11 +161,15 @@ function FormularioEvento({
           {erroDias && <p className="text-xs text-red-600">{erroDias}</p>}
         </div>
         <SeletorGestores
-          perfis={perfis.length > 0 ? perfis : evento.gestores}
+          perfis={perfis}
+          jaEscolhidos={evento.gestores}
           selecionados={gestorIds}
           onChange={setGestorIds}
           fixos={[evento.criadoPor.id]}
           rotuloFixo="criou o evento"
+          carregando={carregandoPerfis}
+          erro={erroPerfis}
+          bloqueioRef={bloqueioGestor}
         />
         <div className="flex justify-end">
           <Button type="submit" isLoading={salvar.isPending}>
@@ -175,7 +184,11 @@ function FormularioEvento({
 export default function EventoPage() {
   const { eventoId, evento, carregando, podeGerenciar } = useEvento();
 
-  const { data: perfis = [] } = useQuery({
+  const {
+    data: perfis = [],
+    isFetching: buscandoPerfis,
+    isError: erroPerfis,
+  } = useQuery({
     queryKey: ["usuarios"],
     queryFn: fetchPerfis,
     enabled: podeGerenciar,
@@ -218,6 +231,8 @@ export default function EventoPage() {
             evento={evento}
             eventoId={eventoId}
             perfis={perfis}
+            carregandoPerfis={buscandoPerfis && perfis.length === 0}
+            erroPerfis={erroPerfis}
           />
         )}
 
