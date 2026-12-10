@@ -7,15 +7,21 @@ import { toast } from "react-toastify";
 import { AlteradoPor } from "@/components/alterado-por";
 import { AvisoSomenteLeitura } from "@/components/aviso-somente-leitura";
 import { useEvento } from "@/components/evento-provider";
+import {
+  diasParaEdicao,
+  SeletorDias,
+  type DiaEdicao,
+} from "@/components/seletor-dias";
 import { SeletorGestores } from "@/components/seletor-gestores";
 import { Button, Card, TextField } from "@/components/ui";
 import type { PerfilResumo } from "@/lib/evento-api";
+import { resumirDias } from "@/lib/datas";
 
 const AREAS = [
   {
     title: "Cardápio",
     description:
-      "Planeje as refeições de Sexta, Sábado e Domingo com os ingredientes.",
+      "Planeje as refeições de cada data do evento com os ingredientes.",
     href: "cardapio",
     icon: "🍽️",
     accentColor: "bg-orange-50 text-orange-600",
@@ -29,20 +35,12 @@ const AREAS = [
     accentColor: "bg-blue-50 text-blue-600",
   },
   {
-    title: "Mercado",
+    title: "Lista de compras",
     description:
-      "Acompanhe a lista de compras, itens no carrinho e quem está buscando.",
-    href: "mercado",
+      "Cadastre o que comprar, acompanhe o carrinho e o total que ainda falta.",
+    href: "compras",
     icon: "🛒",
     accentColor: "bg-emerald-50 text-emerald-600",
-  },
-  {
-    title: "Itens / Ingredientes",
-    description:
-      "Cadastre e gerencie quantidades, preços e status de todos os itens.",
-    href: "itens",
-    icon: "📦",
-    accentColor: "bg-amber-50 text-amber-600",
   },
   {
     title: "Caronas",
@@ -55,7 +53,7 @@ const AREAS = [
   {
     title: "Financeiro",
     description:
-      "Visualize o resumo de custos de estadia, mercado e itens comprados.",
+      "Veja quanto cada pessoa vai gastar e quem paga cada item.",
     href: "financeiro",
     icon: "💰",
     accentColor: "bg-indigo-50 text-indigo-600",
@@ -82,14 +80,22 @@ function FormularioEvento({
   const [gestorIds, setGestorIds] = useState(
     evento.gestores.map((gestor) => gestor.id),
   );
+  const [dias, setDias] = useState<DiaEdicao[]>(
+    diasParaEdicao(evento.dias ?? []),
+  );
   const [erroNome, setErroNome] = useState("");
+  const [erroDias, setErroDias] = useState("");
 
   const salvar = useMutation({
     mutationFn: async () => {
       const res = await fetch(`/api/eventos/${eventoId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome, gestorIds }),
+        body: JSON.stringify({
+          nome,
+          gestorIds,
+          dias: dias.map(({ de, data }) => ({ de, data })),
+        }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {
@@ -105,6 +111,7 @@ function FormularioEvento({
       toast.success("Evento atualizado.");
     },
     onError: (error) => {
+      setDias(diasParaEdicao(evento.dias ?? []));
       toast.error(
         error instanceof Error
           ? error.message
@@ -115,11 +122,20 @@ function FormularioEvento({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    const datas = dias.map((dia) => dia.data);
+    let erro = "";
     if (!nome.trim()) {
       setErroNome("Informe o nome do evento.");
-      return;
+    } else {
+      setErroNome("");
     }
-    setErroNome("");
+    if (datas.length === 0 || datas.some((data) => !data)) {
+      erro = "Informe todas as datas.";
+    } else if (new Set(datas).size !== datas.length) {
+      erro = "Não repita a mesma data.";
+    }
+    setErroDias(erro);
+    if (!nome.trim() || erro) return;
     salvar.mutate();
   }
 
@@ -135,6 +151,10 @@ function FormularioEvento({
           error={erroNome}
           onChange={(event) => setNome(event.target.value)}
         />
+        <div className="space-y-1">
+          <SeletorDias dias={dias} onChange={setDias} />
+          {erroDias && <p className="text-xs text-red-600">{erroDias}</p>}
+        </div>
         <SeletorGestores
           perfis={perfis.length > 0 ? perfis : evento.gestores}
           selecionados={gestorIds}
@@ -176,6 +196,9 @@ export default function EventoPage() {
           </h1>
           {evento && (
             <div className="space-y-1">
+              <p className="text-sm text-gray-600">
+                {resumirDias(evento.dias ?? [])}
+              </p>
               <p className="text-sm text-gray-600">
                 Pode gerenciar:{" "}
                 <span className="font-medium text-gray-800">

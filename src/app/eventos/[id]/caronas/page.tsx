@@ -9,9 +9,9 @@ import { AlteradoPor } from "@/components/alterado-por";
 import { AvisoSomenteLeitura } from "@/components/aviso-somente-leitura";
 import { useEvento } from "@/components/evento-provider";
 import { Button, Card, Modal, Select, Tabs, TextField } from "@/components/ui";
+import { useDiaAtivo } from "@/components/seletor-dias";
 import { eventoApi } from "@/lib/evento-api";
-
-type DiaEvento = "SEXTA" | "SABADO" | "DOMINGO";
+import { formatarDia } from "@/lib/datas";
 
 interface PessoaResumo {
   id: string;
@@ -22,25 +22,11 @@ interface CarroDTO {
   id: string;
   motorista: string;
   vagas: number;
-  saidaDia: DiaEvento;
+  saidaDia: string;
   saidaHora: string;
   passageiros: PessoaResumo[];
   alteradoPor?: string | null;
 }
-
-const DIAS_ORDEM: DiaEvento[] = ["SEXTA", "SABADO", "DOMINGO"];
-
-const DIA_LABELS: Record<DiaEvento, string> = {
-  SEXTA: "Sexta",
-  SABADO: "Sábado",
-  DOMINGO: "Domingo",
-};
-
-const DIA_OPTIONS = [
-  { value: "SEXTA", label: "Sexta" },
-  { value: "SABADO", label: "Sábado" },
-  { value: "DOMINGO", label: "Domingo" },
-];
 
 const carroFormSchema = z.object({
   motorista: z.string().trim().min(1, "Informe o nome do motorista."),
@@ -48,7 +34,7 @@ const carroFormSchema = z.object({
     .number()
     .int("O número de vagas deve ser inteiro.")
     .min(0, "As vagas sobrando não podem ser negativas."),
-  saidaDia: z.enum(["SEXTA", "SABADO", "DOMINGO"]),
+  saidaDia: z.string().min(1, "Escolha a data de saída."),
   saidaHora: z.string().trim().min(1, "Informe o horário de saída."),
   passageiroIds: z.array(z.string()),
 });
@@ -58,7 +44,7 @@ type CarroFormValues = z.infer<typeof carroFormSchema>;
 const EMPTY_FORM: CarroFormValues = {
   motorista: "",
   vagas: 3,
-  saidaDia: "SEXTA",
+  saidaDia: "",
   saidaHora: "18:00",
   passageiroIds: [],
 };
@@ -81,9 +67,9 @@ async function fetchPessoas(eventoId: string): Promise<PessoaResumo[]> {
 
 export default function CaronasPage() {
   const queryClient = useQueryClient();
-  const { eventoId, podeGerenciar } = useEvento();
-
-  const [activeTab, setActiveTab] = useState<DiaEvento>("SEXTA");
+  const { eventoId, evento, podeGerenciar } = useEvento();
+  const dias = evento?.dias ?? [];
+  const { activeTab, setActiveTab } = useDiaAtivo(dias);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCarro, setEditingCarro] = useState<CarroDTO | null>(null);
   const [formData, setFormData] = useState<CarroFormValues>(EMPTY_FORM);
@@ -182,10 +168,14 @@ export default function CaronasPage() {
 
   const carrosDoDia = carros.filter((c) => c.saidaDia === activeTab);
 
-  const tabOptions = DIAS_ORDEM.map((dia) => ({
+  const tabOptions = dias.map((dia) => ({
     value: dia,
-    label: DIA_LABELS[dia],
+    label: formatarDia(dia),
     badge: carros.filter((c) => c.saidaDia === dia).length,
+  }));
+  const opcoesDia = dias.map((dia) => ({
+    value: dia,
+    label: formatarDia(dia),
   }));
 
   function getPessoaNome(id: string): string {
@@ -362,7 +352,7 @@ export default function CaronasPage() {
             </p>
           </div>
 
-          {podeGerenciar && (
+          {podeGerenciar && dias.length > 0 && (
             <Button type="button" onClick={handleOpenCreate}>
               + Novo carro
             </Button>
@@ -371,11 +361,19 @@ export default function CaronasPage() {
 
         <AvisoSomenteLeitura />
 
-        <Tabs
-          tabs={tabOptions}
-          activeTab={activeTab}
-          onChange={(dia) => setActiveTab(dia)}
-        />
+        {dias.length === 0 && !isLoading && (
+          <Card className="py-8 text-center text-sm text-gray-600">
+            Defina as datas na página do evento. As caronas usam esses dias.
+          </Card>
+        )}
+
+        {dias.length > 0 && (
+          <Tabs
+            tabs={tabOptions}
+            activeTab={activeTab}
+            onChange={(dia) => setActiveTab(dia)}
+          />
+        )}
 
         {isLoading && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -405,96 +403,102 @@ export default function CaronasPage() {
           </Card>
         )}
 
-        {!isLoading && !isError && carrosDoDia.length === 0 && (
-          <Card className="space-y-3 py-10 text-center">
-            <p className="text-sm text-gray-600">
-              Nenhum carro cadastrado para {DIA_LABELS[activeTab]}.
-            </p>
-            {podeGerenciar && (
-              <Button type="button" onClick={handleOpenCreate}>
-                Adicionar carro em {DIA_LABELS[activeTab]}
-              </Button>
-            )}
-          </Card>
-        )}
+        {dias.length > 0 &&
+          !isLoading &&
+          !isError &&
+          carrosDoDia.length === 0 && (
+            <Card className="space-y-3 py-10 text-center">
+              <p className="text-sm text-gray-600">
+                Nenhum carro cadastrado para {formatarDia(activeTab)}.
+              </p>
+              {podeGerenciar && (
+                <Button type="button" onClick={handleOpenCreate}>
+                  Adicionar carro em {formatarDia(activeTab)}
+                </Button>
+              )}
+            </Card>
+          )}
 
-        {!isLoading && !isError && carrosDoDia.length > 0 && (
-          <section
-            aria-label={`Caronas - ${DIA_LABELS[activeTab]}`}
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            {carrosDoDia.map((carro) => (
-              <Card
-                key={carro.id}
-                onClick={
-                  podeGerenciar ? () => handleOpenEdit(carro) : undefined
-                }
-                className="flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="block text-[11px] font-medium tracking-wide text-gray-400 uppercase">
-                        Motorista
+        {dias.length > 0 &&
+          !isLoading &&
+          !isError &&
+          carrosDoDia.length > 0 && (
+            <section
+              aria-label={`Caronas - ${formatarDia(activeTab)}`}
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {carrosDoDia.map((carro) => (
+                <Card
+                  key={carro.id}
+                  onClick={
+                    podeGerenciar ? () => handleOpenEdit(carro) : undefined
+                  }
+                  className="flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="block text-[11px] font-medium tracking-wide text-gray-400 uppercase">
+                          Motorista
+                        </span>
+                        <h2 className="text-base font-semibold text-gray-900">
+                          {carro.motorista}
+                        </h2>
+                      </div>
+
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          carro.vagas > 0
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-gray-100 text-gray-700"
+                        }`}
+                      >
+                        {carro.vagas}{" "}
+                        {carro.vagas === 1 ? "vaga sobrando" : "vagas sobrando"}
                       </span>
-                      <h2 className="text-base font-semibold text-gray-900">
-                        {carro.motorista}
-                      </h2>
                     </div>
 
-                    <span
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        carro.vagas > 0
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-gray-100 text-gray-700"
-                      }`}
-                    >
-                      {carro.vagas}{" "}
-                      {carro.vagas === 1 ? "vaga sobrando" : "vagas sobrando"}
+                    <p className="text-xs text-gray-600">
+                      <strong className="text-gray-800">Saída:</strong>{" "}
+                      {formatarDia(carro.saidaDia)} às {carro.saidaHora}
+                    </p>
+
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">
+                        Passageiros ({carro.passageiros.length})
+                      </p>
+                      {carro.passageiros.length === 0 ? (
+                        <p className="text-xs text-gray-400 italic">
+                          Nenhum passageiro alocado
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {carro.passageiros.map((passageiro) => (
+                            <span
+                              key={passageiro.id}
+                              className="rounded-md bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800"
+                            >
+                              {passageiro.nome}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <AlteradoPor apelido={carro.alteradoPor} />
+                  <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs font-medium text-indigo-600">
+                    <span>{formatarDia(carro.saidaDia)}</span>
+                    <span>
+                      {podeGerenciar
+                        ? "Gerenciar carro / passageiros"
+                        : "Somente consulta"}
                     </span>
                   </div>
-
-                  <p className="text-xs text-gray-600">
-                    <strong className="text-gray-800">Saída:</strong>{" "}
-                    {DIA_LABELS[carro.saidaDia]} às {carro.saidaHora}
-                  </p>
-
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">
-                      Passageiros ({carro.passageiros.length})
-                    </p>
-                    {carro.passageiros.length === 0 ? (
-                      <p className="text-xs text-gray-400 italic">
-                        Nenhum passageiro alocado
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-1.5">
-                        {carro.passageiros.map((passageiro) => (
-                          <span
-                            key={passageiro.id}
-                            className="rounded-md bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-800"
-                          >
-                            {passageiro.nome}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <AlteradoPor apelido={carro.alteradoPor} />
-                <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs font-medium text-indigo-600">
-                  <span>{DIA_LABELS[carro.saidaDia]}</span>
-                  <span>
-                    {podeGerenciar
-                      ? "Gerenciar carro / passageiros"
-                      : "Somente consulta"}
-                  </span>
-                </div>
-              </Card>
-            ))}
-          </section>
-        )}
+                </Card>
+              ))}
+            </section>
+          )}
       </div>
 
       <Modal
@@ -565,11 +569,9 @@ export default function CaronasPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Dia da saída"
-              options={DIA_OPTIONS}
+              options={opcoesDia}
               value={formData.saidaDia}
-              onChange={(e) =>
-                handleFieldChange("saidaDia", e.target.value as DiaEvento)
-              }
+              onChange={(e) => handleFieldChange("saidaDia", e.target.value)}
               error={errors.saidaDia}
             />
 

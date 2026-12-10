@@ -8,20 +8,26 @@ import { z } from "zod";
 import { AlteradoPor } from "@/components/alterado-por";
 import { AvisoSomenteLeitura } from "@/components/aviso-somente-leitura";
 import { useEvento } from "@/components/evento-provider";
-import { Button, Card, Modal, Select, Tabs, TextField } from "@/components/ui";
+import { Button, Card, Modal, Tabs, TextField } from "@/components/ui";
+import { formatarDia } from "@/lib/datas";
+import {
+  centavosSemDono,
+  cotasDoItem,
+  reaisDeCentavos,
+  resumoPorPessoa,
+  type ItemDivisivel,
+} from "@/lib/divisao";
 import { eventoApi } from "@/lib/evento-api";
 
 type AbaFinanceiro = "ESTADIA" | "MERCADO" | "ESPETO" | "ETC";
 type CategoriaItem = "MERCADO" | "ESPETO" | "ETC";
 type StatusItem = "COMPRAR" | "COMPRADO" | "BUSCANDO" | "NO_CARRINHO";
-type DiaEvento = "SEXTA" | "SABADO" | "DOMINGO";
-
 interface PessoaDTO {
   id: string;
   nome: string;
-  diaChegada: DiaEvento;
+  diaChegada: string;
   horarioChegada: string;
-  diaSaida: DiaEvento;
+  diaSaida: string;
   horarioSaida: string;
   dormir: boolean;
   valorPago: number;
@@ -48,12 +54,6 @@ const ABAS_FINANCEIRO = [
   { value: "ETC" as const, label: "Etc" },
 ];
 
-const DIA_LABELS: Record<DiaEvento, string> = {
-  SEXTA: "Sexta",
-  SABADO: "Sábado",
-  DOMINGO: "Domingo",
-};
-
 const itemFinanceiroSchema = z.object({
   nome: z.string().trim().min(1, "Informe o nome do item."),
   quantidade: z.coerce
@@ -69,6 +69,107 @@ function formatCurrency(value: number): string {
     style: "currency",
     currency: "BRL",
   });
+}
+
+function ResumoGastos({
+  pessoas,
+  itens,
+  podeGerenciar,
+  dividindo,
+  onDividirTudo,
+  onAbrirPessoa,
+}: {
+  pessoas: PessoaDTO[];
+  itens: ItemDivisivel[];
+  podeGerenciar: boolean;
+  dividindo: boolean;
+  onDividirTudo: () => void;
+  onAbrirPessoa: (pessoa: PessoaDTO) => void;
+}) {
+  const resumos = resumoPorPessoa(pessoas, itens);
+  const semDono = reaisDeCentavos(centavosSemDono(itens));
+
+  return (
+    <section aria-label="Quanto cada pessoa vai gastar" className="space-y-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900">
+            Quanto cada um vai gastar
+          </h2>
+          <p className="text-sm text-gray-600">
+            A estadia entra no valor a pagar de cada pessoa. Os itens entram na
+            parte de quem foi marcado.
+          </p>
+        </div>
+        {podeGerenciar && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onDividirTudo}
+            isLoading={dividindo}
+            disabled={pessoas.length === 0 || itens.length === 0}
+          >
+            Dividir todos os itens
+          </Button>
+        )}
+      </div>
+
+      {semDono > 0 && (
+        <p className="text-sm text-amber-800">
+          Ainda há {formatCurrency(semDono)} sem dono. Divida entre todo mundo ou
+          marque quem paga sozinho em cada item.
+        </p>
+      )}
+
+      {pessoas.length === 0 ? (
+        <Card className="py-6 text-center text-sm text-gray-600">
+          Cadastre as pessoas na estadia para calcular quanto cada uma gasta.
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {resumos.map((resumo) => {
+            const pessoa = pessoas.find((item) => item.id === resumo.pessoaId);
+            if (!pessoa) return null;
+            return (
+              <Card
+                key={resumo.pessoaId}
+                onClick={() => onAbrirPessoa(pessoa)}
+                className="space-y-2"
+              >
+                <h3 className="text-base font-semibold text-gray-900">
+                  {resumo.nome}
+                </h3>
+                <p className="text-2xl font-bold text-indigo-700">
+                  {formatCurrency(reaisDeCentavos(resumo.totalCentavos))}
+                </p>
+                <p className="text-xs text-gray-600">
+                  Estadia {formatCurrency(reaisDeCentavos(resumo.estadiaCentavos))}
+                  {" · "}
+                  Compras {formatCurrency(reaisDeCentavos(resumo.comprasCentavos))}
+                </p>
+                <p className="text-xs text-emerald-700">
+                  Já pagou na estadia{" "}
+                  {formatCurrency(reaisDeCentavos(resumo.pagoCentavos))}
+                </p>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function itemParaDivisao(item: ItemFinanceiroDTO): ItemDivisivel {
+  return {
+    id: item.id,
+    nome: item.nome,
+    quantidade: item.quantidade,
+    preco: item.preco,
+    divididoPorIds: getItemDivisaoIds(item),
+    categoria: item.categoria,
+    status: item.status,
+  };
 }
 
 function getItemDivisaoIds(item: ItemFinanceiroDTO): string[] {
@@ -104,21 +205,7 @@ export default function FinanceiroPage() {
   // Estadia modal state (consulta de valores)
   const [selectedPessoa, setSelectedPessoa] = useState<PessoaDTO | null>(null);
 
-  // Divisão de pessoas por categoria (Mercado, Espeto, Etc)
-  const [divisaoPorCategoria, setDivisaoPorCategoria] = useState<
-    Record<CategoriaItem, string[]>
-  >({
-    MERCADO: [],
-    ESPETO: [],
-    ETC: [],
-  });
-  const [selectAddPessoaId, setSelectAddPessoaId] = useState<
-    Record<CategoriaItem, string>
-  >({
-    MERCADO: "",
-    ESPETO: "",
-    ETC: "",
-  });
+  const [quemPaga, setQuemPaga] = useState<string[]>([]);
 
   // Modal de CRUD de item (usado em Mercado, Espeto e Etc)
   const [itemModalCategoria, setItemModalCategoria] =
@@ -169,7 +256,7 @@ export default function FinanceiroPage() {
           ...payload,
           categoria,
           status: "COMPRADO",
-          divididoPorIds: divisaoPorCategoria[categoria],
+          divididoPorIds: quemPaga,
         }),
       });
       if (!res.ok) throw new Error("Erro ao criar item.");
@@ -202,7 +289,7 @@ export default function FinanceiroPage() {
           ...payload,
           categoria,
           status: "COMPRADO",
-          divididoPorIds: divisaoPorCategoria[categoria],
+          divididoPorIds: quemPaga,
         }),
       });
       if (!res.ok) throw new Error("Erro ao atualizar item.");
@@ -236,14 +323,37 @@ export default function FinanceiroPage() {
     },
   });
 
+  const dividirTudoMutation = useMutation({
+    mutationFn: async () => {
+      const ids = pessoas.map((pessoa) => pessoa.id);
+      await Promise.all(
+        itens.map(async (item) => {
+          const res = await fetch(eventoApi(eventoId, `/itens/${item.id}`), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ divididoPorIds: ids }),
+          });
+          if (!res.ok) throw new Error("Erro ao dividir os itens.");
+        }),
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["itens"] });
+      toast.success("Todos os itens foram divididos entre as pessoas.");
+    },
+    onError: () => {
+      toast.error("Não foi possível dividir todos os itens.");
+    },
+  });
+
   const isMutatingItem =
     createItemMutation.isPending ||
     updateItemMutation.isPending ||
-    deleteItemMutation.isPending;
+    deleteItemMutation.isPending ||
+    dividirTudoMutation.isPending;
 
-  const itensMercadoComprados = useMemo(
-    () =>
-      itens.filter((i) => i.categoria === "MERCADO" && i.status === "COMPRADO"),
+  const itensMercado = useMemo(
+    () => itens.filter((i) => i.categoria === "MERCADO"),
     [itens],
   );
 
@@ -275,53 +385,10 @@ export default function FinanceiroPage() {
     );
   }
 
-  function getPessoasSelecionadasDaCategoria(
-    categoria: CategoriaItem,
-    listaItens: ItemFinanceiroDTO[],
-  ): PessoaDTO[] {
-    const manualIds = divisaoPorCategoria[categoria];
-    if (manualIds.length > 0) {
-      return pessoas.filter((p) => manualIds.includes(p.id));
-    }
-    const inferredIds = new Set<string>();
-    for (const item of listaItens) {
-      for (const pid of getItemDivisaoIds(item)) {
-        inferredIds.add(pid);
-      }
-    }
-    return pessoas.filter((p) => inferredIds.has(p.id));
-  }
-
-  function handleAddPessoaDivisao(categoria: CategoriaItem) {
-    const pid = selectAddPessoaId[categoria];
-    if (!pid) return;
-
-    const current = divisaoPorCategoria[categoria];
-    if (current.includes(pid)) {
-      toast.warn("Essa pessoa já está selecionada para dividir o valor.");
-      return;
-    }
-
-    setDivisaoPorCategoria((prev) => ({
-      ...prev,
-      [categoria]: [...prev[categoria], pid],
-    }));
-    setSelectAddPessoaId((prev) => ({ ...prev, [categoria]: "" }));
-  }
-
-  function handleRemovePessoaDivisao(
-    categoria: CategoriaItem,
-    pessoaId: string,
-  ) {
-    setDivisaoPorCategoria((prev) => ({
-      ...prev,
-      [categoria]: prev[categoria].filter((id) => id !== pessoaId),
-    }));
-  }
-
   function handleOpenCreateItem(categoria: CategoriaItem) {
     setItemModalCategoria(categoria);
     setEditingItem(null);
+    setQuemPaga([]);
     setItemForm({ nome: "", quantidade: 1, preco: 0 });
     setItemErrors({});
     setConfirmDeleteItem(false);
@@ -338,13 +405,7 @@ export default function FinanceiroPage() {
       quantidade: item.quantidade,
       preco: item.preco,
     });
-    const itemDivIds = getItemDivisaoIds(item);
-    if (itemDivIds.length > 0) {
-      setDivisaoPorCategoria((prev) => ({
-        ...prev,
-        [categoria]: itemDivIds,
-      }));
-    }
+    setQuemPaga(getItemDivisaoIds(item));
     setItemErrors({});
     setConfirmDeleteItem(false);
   }
@@ -352,6 +413,7 @@ export default function FinanceiroPage() {
   function resetItemModal() {
     setItemModalCategoria(null);
     setEditingItem(null);
+    setQuemPaga([]);
     setItemErrors({});
     setConfirmDeleteItem(false);
   }
@@ -404,6 +466,17 @@ export default function FinanceiroPage() {
     deleteItemMutation.mutate(editingItem.id);
   }
 
+  function descreverQuemPaga(item: ItemFinanceiroDTO) {
+    const ids = getItemDivisaoIds(item);
+    if (ids.length === 0) return "Sem dono";
+    const nomes = ids
+      .map((id) => pessoas.find((pessoa) => pessoa.id === id)?.nome)
+      .filter((nome): nome is string => Boolean(nome));
+    if (nomes.length === 1) return `Só ${nomes[0]} paga`;
+    const cota = cotasDoItem(itemParaDivisao(item))[0]?.centavos ?? 0;
+    return `Dividido entre ${nomes.join(", ")} · ${formatCurrency(reaisDeCentavos(cota))} cada`;
+  }
+
   function renderSecaoItensComDivisao(
     categoria: CategoriaItem,
     titulo: string,
@@ -412,16 +485,9 @@ export default function FinanceiroPage() {
     textoBotaoNovo: string,
   ) {
     const total = getTotalCategoria(lista);
-    const pessoasSelecionadas = getPessoasSelecionadasDaCategoria(
-      categoria,
-      lista,
+    const semDono = reaisDeCentavos(
+      centavosSemDono(lista.map((item) => itemParaDivisao(item))),
     );
-    const valorPorPessoa =
-      pessoasSelecionadas.length > 0 ? total / pessoasSelecionadas.length : 0;
-
-    const optionsDisponiveis = pessoas
-      .filter((p) => !pessoasSelecionadas.some((sel) => sel.id === p.id))
-      .map((p) => ({ value: p.id, label: p.nome }));
 
     return (
       <div className="space-y-6">
@@ -441,7 +507,7 @@ export default function FinanceiroPage() {
         </div>
 
         <Card className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <span className="block text-xs text-gray-500">Total da aba</span>
               <strong className="text-xl font-bold text-gray-900">
@@ -450,77 +516,12 @@ export default function FinanceiroPage() {
             </div>
             <div>
               <span className="block text-xs text-gray-500">
-                Pessoas dividindo ({pessoasSelecionadas.length})
+                Ainda sem dono
               </span>
-              <strong className="text-base font-semibold text-gray-900">
-                {pessoasSelecionadas.length > 0
-                  ? `${pessoasSelecionadas.length} ${
-                      pessoasSelecionadas.length === 1 ? "pessoa" : "pessoas"
-                    }`
-                  : "Nenhuma selecionada"}
+              <strong className="text-xl font-bold text-amber-700">
+                {formatCurrency(semDono)}
               </strong>
             </div>
-            <div>
-              <span className="block text-xs text-gray-500">
-                Valor por pessoa
-              </span>
-              <strong className="text-xl font-bold text-indigo-600">
-                {formatCurrency(valorPorPessoa)}
-              </strong>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-t border-gray-100 pt-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div className="flex-1">
-                <Select
-                  label="Escolher pessoas para dividir o valor"
-                  placeholder="Selecione uma pessoa cadastrada"
-                  options={optionsDisponiveis}
-                  disabled={!podeGerenciar}
-                  value={selectAddPessoaId[categoria]}
-                  onChange={(e) =>
-                    setSelectAddPessoaId((prev) => ({
-                      ...prev,
-                      [categoria]: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => handleAddPessoaDivisao(categoria)}
-                disabled={!podeGerenciar || !selectAddPessoaId[categoria]}
-              >
-                + Incluir pessoa
-              </Button>
-            </div>
-
-            {pessoasSelecionadas.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {pessoasSelecionadas.map((pessoa) => (
-                  <span
-                    key={pessoa.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800"
-                  >
-                    <span>{pessoa.nome}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        podeGerenciar &&
-                        handleRemovePessoaDivisao(categoria, pessoa.id)
-                      }
-                      disabled={!podeGerenciar}
-                      className="leading-none font-bold text-indigo-600 hover:text-red-600"
-                      aria-label={`Remover ${pessoa.nome} da divisão`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
         </Card>
 
@@ -589,6 +590,8 @@ export default function FinanceiroPage() {
                     </span>
                   </div>
 
+                  <p className="text-xs text-gray-600">{descreverQuemPaga(item)}</p>
+
                   <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-sm">
                     <span className="text-xs text-gray-500">
                       Unit.: {formatCurrency(Number(item.preco || 0))}
@@ -620,10 +623,19 @@ export default function FinanceiroPage() {
             Financeiro
           </h1>
           <p className="text-sm text-gray-600">
-            Controle de Estadia, Mercado (itens comprados), Espeto e Etc, com
-            divisão entre pessoas cadastradas.
+            Cada pessoa vê quanto vai gastar. Um item pode ser dividido entre
+            várias pessoas ou pago por uma só.
           </p>
         </div>
+
+        <ResumoGastos
+          pessoas={pessoas}
+          itens={itens.map(itemParaDivisao)}
+          podeGerenciar={podeGerenciar}
+          dividindo={dividirTudoMutation.isPending}
+          onDividirTudo={() => dividirTudoMutation.mutate()}
+          onAbrirPessoa={setSelectedPessoa}
+        />
 
         <AvisoSomenteLeitura />
 
@@ -698,8 +710,8 @@ export default function FinanceiroPage() {
                       </h2>
                       <AlteradoPor apelido={pessoa.alteradoPor} />
                       <p className="mt-0.5 text-xs text-gray-500">
-                        {DIA_LABELS[pessoa.diaChegada]} →{" "}
-                        {DIA_LABELS[pessoa.diaSaida]}
+                        {formatarDia(pessoa.diaChegada)} →{" "}
+                        {formatarDia(pessoa.diaSaida)}
                       </p>
                     </div>
 
@@ -727,9 +739,9 @@ export default function FinanceiroPage() {
         {activeTab === "MERCADO" &&
           renderSecaoItensComDivisao(
             "MERCADO",
-            "Mercado — Itens Comprados",
-            "Itens de mercado já comprados, com opção de adicionar um novo item na hora, editar ou excluir.",
-            itensMercadoComprados,
+            "Mercado",
+            "Itens da lista de compras. Marque quem divide ou quem paga sozinho.",
+            itensMercado,
             "+ Adicionar item de mercado",
           )}
 
@@ -737,7 +749,7 @@ export default function FinanceiroPage() {
           renderSecaoItensComDivisao(
             "ESPETO",
             "Espeto",
-            "Itens de espeto com soma total, divisão entre pessoas e CRUD completo.",
+            "Itens de espeto. Marque quem divide ou quem paga sozinho.",
             itensEspeto,
             "+ Adicionar item de espeto",
           )}
@@ -746,7 +758,7 @@ export default function FinanceiroPage() {
           renderSecaoItensComDivisao(
             "ETC",
             "Etc",
-            "Outros itens diversos com soma total, divisão entre pessoas e CRUD completo.",
+            "Outros itens. Marque quem divide ou quem paga sozinho.",
             itensEtc,
             "+ Adicionar item em Etc",
           )}
@@ -766,36 +778,64 @@ export default function FinanceiroPage() {
           </Button>
         }
       >
-        {selectedPessoa && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600">
-              Período: <strong>{DIA_LABELS[selectedPessoa.diaChegada]}</strong>{" "}
-              ({selectedPessoa.horarioChegada}) até{" "}
-              <strong>{DIA_LABELS[selectedPessoa.diaSaida]}</strong> (
-              {selectedPessoa.horarioSaida}).
-            </p>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                <span className="block text-xs font-medium text-emerald-800">
-                  Quanto pagou
-                </span>
-                <strong className="text-xl font-bold text-emerald-900">
-                  {formatCurrency(Number(selectedPessoa.valorPago || 0))}
-                </strong>
+        {selectedPessoa &&
+          (() => {
+            const resumo = resumoPorPessoa(
+              [selectedPessoa],
+              itens.map(itemParaDivisao),
+            )[0];
+            return (
+              <div className="space-y-4">
+                <p className="text-sm text-gray-600">
+                  Período:{" "}
+                  <strong>{formatarDia(selectedPessoa.diaChegada)}</strong> (
+                  {selectedPessoa.horarioChegada}) até{" "}
+                  <strong>{formatarDia(selectedPessoa.diaSaida)}</strong> (
+                  {selectedPessoa.horarioSaida}).
+                </p>
+                <p className="text-2xl font-bold text-indigo-700">
+                  {formatCurrency(reaisDeCentavos(resumo.totalCentavos))}
+                </p>
+                <ul className="space-y-2 text-sm text-gray-700">
+                  <li className="flex justify-between gap-3">
+                    <span>Estadia a pagar</span>
+                    <strong>
+                      {formatCurrency(reaisDeCentavos(resumo.estadiaCentavos))}
+                    </strong>
+                  </li>
+                  <li className="flex justify-between gap-3 text-emerald-700">
+                    <span>Já pagou na estadia</span>
+                    <strong>
+                      {formatCurrency(reaisDeCentavos(resumo.pagoCentavos))}
+                    </strong>
+                  </li>
+                  {resumo.linhas.map((linha) => (
+                    <li
+                      key={linha.itemId}
+                      className="flex justify-between gap-3"
+                    >
+                      <span>
+                        {linha.nome}
+                        <span className="block text-xs text-gray-500">
+                          {linha.sozinho
+                            ? "Paga sozinho"
+                            : `Dividido entre ${linha.pessoas}`}
+                        </span>
+                      </span>
+                      <strong>
+                        {formatCurrency(reaisDeCentavos(linha.centavos))}
+                      </strong>
+                    </li>
+                  ))}
+                  {resumo.linhas.length === 0 && (
+                    <li className="text-xs text-gray-500">
+                      Nenhum item marcado para esta pessoa.
+                    </li>
+                  )}
+                </ul>
               </div>
-
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-                <span className="block text-xs font-medium text-red-800">
-                  Quanto deve (a pagar)
-                </span>
-                <strong className="text-xl font-bold text-red-900">
-                  {formatCurrency(Number(selectedPessoa.valorAPagar || 0))}
-                </strong>
-              </div>
-            </div>
-          </div>
-        )}
+            );
+          })()}
       </Modal>
 
       <Modal
@@ -893,9 +933,65 @@ export default function FinanceiroPage() {
                   setItemErrors((prev) => ({ ...prev, preco: undefined }));
                 }
               }}
-              error={itemErrors.preco}
-            />
+            error={itemErrors.preco}
+          />
           </div>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-gray-700">
+              Quem paga
+            </legend>
+            <p className="text-xs text-gray-500">
+              Uma pessoa paga sozinha. Várias pessoas dividem o valor em partes
+              iguais.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setQuemPaga(pessoas.map((pessoa) => pessoa.id))}
+                disabled={pessoas.length === 0}
+              >
+                Dividir entre todos
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setQuemPaga([])}
+              >
+                Limpar
+              </Button>
+            </div>
+            {pessoas.length === 0 ? (
+              <p className="text-sm text-gray-500">
+                Cadastre pessoas na estadia para marcar quem paga.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {pessoas.map((pessoa) => (
+                  <label
+                    key={pessoa.id}
+                    className="flex items-center gap-2 text-sm text-gray-800"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={quemPaga.includes(pessoa.id)}
+                      onChange={(event) =>
+                        setQuemPaga((atual) =>
+                          event.target.checked
+                            ? [...atual, pessoa.id]
+                            : atual.filter((id) => id !== pessoa.id),
+                        )
+                      }
+                    />
+                    {pessoa.nome}
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
         </form>
       </Modal>
     </main>

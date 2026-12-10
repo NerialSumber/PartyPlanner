@@ -11,6 +11,7 @@ export type PerfilResumo = {
 export type EventoDTO = {
   id: string;
   nome: string;
+  dias: string[];
   alteradoPor: string;
   criadoPor: PerfilResumo;
   gestores: PerfilResumo[];

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
+import { dataValida, ordenarDias } from "@/lib/dias";
 import { prisma } from "@/lib/prisma";
 
 const eventoInclude = {
@@ -14,6 +15,7 @@ const eventoInclude = {
 const createEventoSchema = z.object({
   nome: z.string().trim().min(1).max(80),
   gestorIds: z.array(z.string().uuid()).default([]),
+  dias: z.array(z.string()).min(1),
 });
 
 async function gestoresValidos(ids: string[]) {
@@ -66,9 +68,20 @@ export async function POST(request: Request) {
       );
     }
 
+    if (
+      parsed.data.dias.some((dia) => !dataValida(dia)) ||
+      new Set(parsed.data.dias).size !== parsed.data.dias.length
+    ) {
+      return NextResponse.json(
+        { error: "Informe datas válidas, sem repetir." },
+        { status: 400 },
+      );
+    }
+
     const evento = await prisma.evento.create({
       data: {
         nome: parsed.data.nome,
+        dias: ordenarDias(parsed.data.dias),
         criadoPorId: auth.user.id,
         alteradoPor: auth.user.apelido,
         gestores: { connect: gestorIds.map((id) => ({ id })) },

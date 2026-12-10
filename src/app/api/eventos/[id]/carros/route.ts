@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { garantirEvento, marcarEvento, requireGestor } from "@/lib/access";
+import { dataIsoSchema, diaPermitido } from "@/lib/dias";
 import { pessoasNoEvento } from "@/lib/evento-dados";
 import { prisma } from "@/lib/prisma";
 
 const carroSchema = z.object({
   motorista: z.string().trim().min(1),
   vagas: z.coerce.number().int().min(0),
-  saidaDia: z.enum(["SEXTA", "SABADO", "DOMINGO"]),
+  saidaDia: dataIsoSchema,
   saidaHora: z.string().trim().min(1),
   passageiroIds: z.array(z.string().uuid()).default([]),
 });
@@ -58,6 +59,9 @@ export async function POST(
         { status: 400 },
       );
     }
+
+    const diaNegado = await diaPermitido(id, parsed.data.saidaDia);
+    if (diaNegado) return diaNegado;
 
     const { passageiroIds, ...rest } = parsed.data;
     if (!(await pessoasNoEvento(id, passageiroIds))) {

@@ -10,13 +10,9 @@ export const StatusItemEnum = z.enum([
   "NO_CARRINHO",
 ]);
 
-export const DiaEventoEnum = z.enum(["SEXTA", "SABADO", "DOMINGO"]);
-
-const ordemDias: Record<z.infer<typeof DiaEventoEnum>, number> = {
-  SEXTA: 1,
-  SABADO: 2,
-  DOMINGO: 3,
-};
+export const DiaEventoEnum = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe uma data válida.");
 
 // ==========================================
 // 1. ITEM / INGREDIENTE
@@ -38,7 +34,10 @@ const itemFields = {
 };
 
 function refineItemBuscando(
-  data: { status?: z.infer<typeof StatusItemEnum>; buscadoPorId?: string | null },
+  data: {
+    status?: z.infer<typeof StatusItemEnum>;
+    buscadoPorId?: string | null;
+  },
   ctx: z.RefinementCtx,
 ) {
   // Regra de negócio: status BUSCANDO exige a pessoa responsável
@@ -81,19 +80,17 @@ const pessoaFields = {
 
 function refineIntervaloEstadia(
   data: {
-    diaChegada?: z.infer<typeof DiaEventoEnum>;
-    diaSaida?: z.infer<typeof DiaEventoEnum>;
+    diaChegada?: string;
+    diaSaida?: string;
   },
   ctx: z.RefinementCtx,
 ) {
-  if (data.diaChegada && data.diaSaida) {
-    if (ordemDias[data.diaSaida] < ordemDias[data.diaChegada]) {
-      ctx.addIssue({
-        code: "custom",
-        message: "O dia de saída não pode ser anterior ao dia de chegada",
-        path: ["diaSaida"],
-      });
-    }
+  if (data.diaChegada && data.diaSaida && data.diaSaida < data.diaChegada) {
+    ctx.addIssue({
+      code: "custom",
+      message: "O dia de saída não pode ser anterior ao dia de chegada",
+      path: ["diaSaida"],
+    });
   }
 }
 

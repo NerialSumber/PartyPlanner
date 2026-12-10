@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { marcarEvento, requireGestor } from "@/lib/access";
+import { dataIsoSchema, diaPermitido } from "@/lib/dias";
 import { prisma } from "@/lib/prisma";
-
-const DIAS_ORDEM = ["SEXTA", "SABADO", "DOMINGO"] as const;
 
 const updatePessoaSchema = z.object({
   nome: z.string().trim().min(1).optional(),
-  diaChegada: z.enum(DIAS_ORDEM).optional(),
+  diaChegada: dataIsoSchema.optional(),
   horarioChegada: z.string().trim().min(1).optional(),
-  diaSaida: z.enum(DIAS_ORDEM).optional(),
+  diaSaida: dataIsoSchema.optional(),
   horarioSaida: z.string().trim().min(1).optional(),
   dormir: z.boolean().optional(),
   valorPago: z.coerce.number().min(0).optional(),
@@ -39,7 +38,7 @@ export async function PATCH(
 
     const existente = await prisma.pessoa.findFirst({
       where: { id: pessoaId, eventoId: id },
-      select: { id: true },
+      select: { id: true, diaChegada: true, diaSaida: true },
     });
     if (!existente) {
       return NextResponse.json(
@@ -56,6 +55,17 @@ export async function PATCH(
         { status: 400 },
       );
     }
+
+    const diaChegada = parsed.data.diaChegada ?? existente.diaChegada;
+    const diaSaida = parsed.data.diaSaida ?? existente.diaSaida;
+    if (diaSaida < diaChegada) {
+      return NextResponse.json(
+        { error: "O dia de saída não pode ser anterior ao dia de chegada." },
+        { status: 400 },
+      );
+    }
+    const diaNegado = await diaPermitido(id, diaChegada, diaSaida);
+    if (diaNegado) return diaNegado;
 
     const pessoaAtualizada = await prisma.pessoa.update({
       where: { id: pessoaId },

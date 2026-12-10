@@ -30,7 +30,7 @@ interface ItemDTO {
   alteradoPor?: string | null;
 }
 
-const mercadoFormSchema = z
+const itemFormSchema = z
   .object({
     nome: z.string().trim().min(1, "Informe o nome do item ou ingrediente."),
     quantidade: z.coerce
@@ -50,7 +50,7 @@ const mercadoFormSchema = z
     }
   });
 
-type MercadoFormValues = z.infer<typeof mercadoFormSchema>;
+type ItemFormValues = z.infer<typeof itemFormSchema>;
 
 const STATUS_OPTIONS: {
   value: StatusItem;
@@ -79,11 +79,24 @@ const STATUS_OPTIONS: {
   },
 ];
 
-const PENDENTES_STATUS: StatusItem[] = ["COMPRAR", "BUSCANDO", "NO_CARRINHO"];
+const STATUS_ORDEM: StatusItem[] = [
+  "COMPRAR",
+  "BUSCANDO",
+  "NO_CARRINHO",
+  "COMPRADO",
+];
+
+const EMPTY_FORM: ItemFormValues = {
+  nome: "",
+  quantidade: 1,
+  preco: 0,
+  status: "COMPRAR",
+  buscadoPorId: "",
+};
 
 async function fetchItens(eventoId: string): Promise<ItemDTO[]> {
   const res = await fetch(eventoApi(eventoId, "/itens"), { cache: "no-store" });
-  if (!res.ok) throw new Error("Falha ao carregar os itens do mercado.");
+  if (!res.ok) throw new Error("Falha ao carregar os itens.");
   return res.json();
 }
 
@@ -106,27 +119,22 @@ function getStatusMeta(status: StatusItem) {
   return STATUS_OPTIONS.find((s) => s.value === status) ?? STATUS_OPTIONS[0];
 }
 
-export default function MercadoPage() {
+export default function ListaComprasPage() {
   const queryClient = useQueryClient();
   const { eventoId, podeGerenciar } = useEvento();
 
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ItemDTO | null>(null);
-  const [formData, setFormData] = useState<MercadoFormValues>({
-    nome: "",
-    quantidade: 1,
-    preco: 0,
-    status: "COMPRAR",
-    buscadoPorId: "",
-  });
+  const [formData, setFormData] = useState<ItemFormValues>(EMPTY_FORM);
   const [errors, setErrors] = useState<
-    Partial<Record<keyof MercadoFormValues, string>>
+    Partial<Record<keyof ItemFormValues, string>>
   >({});
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const {
     data: itens = [],
-    isLoading,
-    isError,
+    isLoading: isLoadingItens,
+    isError: isErrorItens,
   } = useQuery({
     queryKey: ["itens", eventoId],
     queryFn: () => fetchItens(eventoId),
@@ -143,13 +151,37 @@ export default function MercadoPage() {
     }
   }, [formData.status, formData.buscadoPorId]);
 
+  const createMutation = useMutation({
+    mutationFn: async (payload: ItemFormValues) => {
+      const res = await fetch(eventoApi(eventoId, "/itens"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...payload,
+          buscadoPorId:
+            payload.status === "BUSCANDO" ? payload.buscadoPorId : null,
+        }),
+      });
+      if (!res.ok) throw new Error("Erro ao criar item.");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["itens"] });
+      toast.success("Item cadastrado com sucesso!");
+      resetModal();
+    },
+    onError: () => {
+      toast.error("Não foi possível cadastrar o item.");
+    },
+  });
+
   const updateMutation = useMutation({
     mutationFn: async ({
       id,
       payload,
     }: {
       id: string;
-      payload: MercadoFormValues;
+      payload: ItemFormValues;
     }) => {
       const res = await fetch(eventoApi(eventoId, `/itens/${id}`), {
         method: "PATCH",
@@ -160,7 +192,7 @@ export default function MercadoPage() {
             payload.status === "BUSCANDO" ? payload.buscadoPorId : null,
         }),
       });
-      if (!res.ok) throw new Error("Erro ao atualizar item do mercado.");
+      if (!res.ok) throw new Error("Erro ao atualizar item.");
       return res.json();
     },
     onSuccess: () => {
@@ -191,18 +223,20 @@ export default function MercadoPage() {
     },
   });
 
-  const isMutating = updateMutation.isPending || deleteMutation.isPending;
+  const isMutating =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    deleteMutation.isPending;
 
-  const itensMercado = itens.filter((item) =>
-    PENDENTES_STATUS.includes(item.status),
+  const lista = [...itens].sort(
+    (a, b) => STATUS_ORDEM.indexOf(a.status) - STATUS_ORDEM.indexOf(b.status),
   );
-  const totalEstimadoMercado = itensMercado.reduce(
-    (acc, item) => acc + item.preco * item.quantidade,
-    0,
-  );
+  const totalAComprar = lista
+    .filter((item) => item.status !== "COMPRADO")
+    .reduce((acc, item) => acc + item.preco * item.quantidade, 0);
 
-  function getItensMercadoComResponsavel() {
-    return itensMercado.map((item) => ({
+  function getItensComResponsavel() {
+    return lista.map((item) => ({
       ...item,
       buscadoPor:
         item.buscadoPor ??
@@ -212,30 +246,35 @@ export default function MercadoPage() {
   }
 
   function handleExportTXT() {
-    if (itensMercado.length === 0) {
-      toast.info("Não há itens pendentes no mercado para baixar.");
+    if (lista.length === 0) {
+      toast.info("Não há itens na lista de compras para baixar.");
       return;
     }
     downloadItensTXT(
-      getItensMercadoComResponsavel(),
-      "LISTA DE COMPRAS — MERCADO",
-      "lista-mercado.txt",
+      getItensComResponsavel(),
+      "LISTA DE COMPRAS",
+      "lista-de-compras.txt",
     );
-    toast.success("Lista de compras (TXT) baixada!");
+    toast.success("Arquivo TXT baixado!");
   }
 
   function handleExportPDF() {
-    if (itensMercado.length === 0) {
-      toast.info("Não há itens pendentes no mercado para exportar.");
+    if (lista.length === 0) {
+      toast.info("Não há itens na lista de compras para exportar.");
       return;
     }
-    exportItensPDF(
-      getItensMercadoComResponsavel(),
-      "Lista de Compras — Mercado",
-    );
+    exportItensPDF(getItensComResponsavel(), "Lista de compras");
   }
 
-  function handleOpenModal(item: ItemDTO) {
+  function handleOpenCreate() {
+    setEditingItem(null);
+    setFormData(EMPTY_FORM);
+    setErrors({});
+    setConfirmDelete(false);
+    setIsModalOpen(true);
+  }
+
+  function handleOpenEdit(item: ItemDTO) {
     setEditingItem(item);
     setFormData({
       nome: item.nome,
@@ -246,9 +285,11 @@ export default function MercadoPage() {
     });
     setErrors({});
     setConfirmDelete(false);
+    setIsModalOpen(true);
   }
 
   function resetModal() {
+    setIsModalOpen(false);
     setEditingItem(null);
     setErrors({});
     setConfirmDelete(false);
@@ -259,9 +300,9 @@ export default function MercadoPage() {
     resetModal();
   }
 
-  function handleFieldChange<K extends keyof MercadoFormValues>(
+  function handleFieldChange<K extends keyof ItemFormValues>(
     field: K,
-    value: MercadoFormValues[K],
+    value: ItemFormValues[K],
   ) {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) {
@@ -271,13 +312,12 @@ export default function MercadoPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!editingItem) return;
+    const parsed = itemFormSchema.safeParse(formData);
 
-    const parsed = mercadoFormSchema.safeParse(formData);
     if (!parsed.success) {
-      const fieldErrors: Partial<Record<keyof MercadoFormValues, string>> = {};
+      const fieldErrors: Partial<Record<keyof ItemFormValues, string>> = {};
       for (const issue of parsed.error.issues) {
-        const key = issue.path[0] as keyof MercadoFormValues | undefined;
+        const key = issue.path[0] as keyof ItemFormValues | undefined;
         if (key && !fieldErrors[key]) {
           fieldErrors[key] = issue.message;
         }
@@ -287,7 +327,11 @@ export default function MercadoPage() {
       return;
     }
 
-    updateMutation.mutate({ id: editingItem.id, payload: parsed.data });
+    if (editingItem) {
+      updateMutation.mutate({ id: editingItem.id, payload: parsed.data });
+    } else {
+      createMutation.mutate(parsed.data);
+    }
   }
 
   function handleDelete() {
@@ -316,11 +360,11 @@ export default function MercadoPage() {
               ← Voltar para o evento
             </Link>
             <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
-              Mercado
+              Lista de compras
             </h1>
             <p className="text-sm text-gray-600">
-              Itens a serem comprados, em busca ou no carrinho. Clique em um
-              card para editar ou excluir.
+              Tudo que falta comprar, o que já está no carrinho e o que já foi
+              comprado. Clique em um card para editar ou excluir.
             </p>
           </div>
 
@@ -330,7 +374,7 @@ export default function MercadoPage() {
                 type="button"
                 variant="secondary"
                 onClick={handleExportTXT}
-                disabled={itensMercado.length === 0}
+                disabled={lista.length === 0}
               >
                 Baixar TXT
               </Button>
@@ -338,26 +382,30 @@ export default function MercadoPage() {
                 type="button"
                 variant="secondary"
                 onClick={handleExportPDF}
-                disabled={itensMercado.length === 0}
+                disabled={lista.length === 0}
               >
                 Baixar PDF
               </Button>
             </div>
-
             <Card className="shrink-0 px-4 py-2.5">
               <span className="block text-xs text-gray-500">
-                Total previsto no mercado
+                Total a comprar
               </span>
               <strong className="text-lg font-bold text-gray-900">
-                {formatCurrency(totalEstimadoMercado)}
+                {formatCurrency(totalAComprar)}
               </strong>
             </Card>
+            {podeGerenciar && (
+              <Button type="button" onClick={handleOpenCreate}>
+                + Novo item
+              </Button>
+            )}
           </div>
         </div>
 
         <AvisoSomenteLeitura />
 
-        {isLoading && (
+        {isLoadingItens && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((n) => (
               <div
@@ -368,10 +416,10 @@ export default function MercadoPage() {
           </div>
         )}
 
-        {isError && (
+        {isErrorItens && (
           <Card className="space-y-3 py-8 text-center">
             <p className="text-sm font-medium text-red-600">
-              Não foi possível carregar os itens do mercado.
+              Não foi possível carregar os itens.
             </p>
             <Button
               type="button"
@@ -385,25 +433,25 @@ export default function MercadoPage() {
           </Card>
         )}
 
-        {!isLoading && !isError && itensMercado.length === 0 && (
+        {!isLoadingItens && !isErrorItens && itens.length === 0 && (
           <Card className="space-y-3 py-10 text-center">
             <p className="text-sm text-gray-600">
-              Nenhum item pendente para compra no mercado no momento.
+              Nenhum item na lista de compras ainda.
             </p>
-            <Link href={`/eventos/${eventoId}/itens`}>
-              <Button type="button" variant="secondary">
-                Gerenciar todos os itens
+            {podeGerenciar && (
+              <Button type="button" onClick={handleOpenCreate}>
+                Adicionar primeiro item
               </Button>
-            </Link>
+            )}
           </Card>
         )}
 
-        {!isLoading && !isError && itensMercado.length > 0 && (
+        {!isLoadingItens && !isErrorItens && lista.length > 0 && (
           <section
-            aria-label="Lista de itens a serem comprados"
+            aria-label="Lista de compras"
             className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
           >
-            {itensMercado.map((item) => {
+            {lista.map((item) => {
               const statusMeta = getStatusMeta(item.status);
               const responsavelNome =
                 item.buscadoPor?.nome ??
@@ -413,7 +461,7 @@ export default function MercadoPage() {
                 <Card
                   key={item.id}
                   onClick={
-                    podeGerenciar ? () => handleOpenModal(item) : undefined
+                    podeGerenciar ? () => handleOpenEdit(item) : undefined
                   }
                   className="flex flex-col justify-between gap-4"
                 >
@@ -456,21 +504,25 @@ export default function MercadoPage() {
       </div>
 
       <Modal
-        isOpen={Boolean(editingItem)}
+        isOpen={isModalOpen}
         onClose={handleCloseModal}
-        title="Editar item do mercado"
+        title={
+          editingItem ? "Editar item" : "Novo item"
+        }
         footer={
           <>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={handleDelete}
-              isLoading={deleteMutation.isPending}
-              disabled={isMutating}
-              className="mr-auto"
-            >
-              {confirmDelete ? "Confirmar exclusão" : "Excluir"}
-            </Button>
+            {editingItem && (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handleDelete}
+                isLoading={deleteMutation.isPending}
+                disabled={isMutating}
+                className="mr-auto"
+              >
+                {confirmDelete ? "Confirmar exclusão" : "Excluir"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="secondary"
@@ -481,22 +533,23 @@ export default function MercadoPage() {
             </Button>
             <Button
               type="submit"
-              form="mercado-modal-form"
-              isLoading={updateMutation.isPending}
+              form="item-modal-form"
+              isLoading={createMutation.isPending || updateMutation.isPending}
               disabled={isMutating}
             >
-              Salvar alterações
+              {editingItem ? "Salvar alterações" : "Criar item"}
             </Button>
           </>
         }
       >
         <form
-          id="mercado-modal-form"
+          id="item-modal-form"
           onSubmit={handleSubmit}
           className="space-y-4"
         >
           <TextField
             label="Nome"
+            placeholder="Ex: Carvão, Pão de alho, Refrigerante"
             value={formData.nome}
             onChange={(e) => handleFieldChange("nome", e.target.value)}
             error={errors.nome}
