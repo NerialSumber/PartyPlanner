@@ -32,19 +32,20 @@ model Usuario {
 }
 
 model Evento {
-  id          String    @id @default(uuid())
-  nome        String
-  dias        String[]  @default([])
-  criadoPorId String
-  criadoPor   Usuario   @relation("CriadorEvento", fields: [criadoPorId], references: [id])
-  gestores    Usuario[] @relation("GestoresEvento")
-  alteradoPor String
-  itens       Item[]
-  pessoas     Pessoa[]
-  carros      Carro[]
-  refeicoes   Refeicao[]
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id               String           @id @default(uuid())
+  nome             String
+  dias             String[]         @default([])
+  criadoPorId      String
+  criadoPor        Usuario          @relation("CriadorEvento", fields: [criadoPorId], references: [id])
+  gestores         Usuario[]        @relation("GestoresEvento")
+  alteradoPor      String
+  itens            Item[]
+  pessoas          Pessoa[]
+  carros           Carro[]
+  refeicoes        Refeicao[]
+  gastosAdicionais GastoAdicional[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   @@map("eventos")
 }
@@ -71,57 +72,73 @@ model Item {
 }
 
 model Pessoa {
-  id             String    @id @default(uuid())
-  nome           String
-  diaChegada     String
-  horarioChegada String
-  diaSaida       String
-  horarioSaida   String
-  dormir         Boolean   @default(false)
-  valorPago      Decimal   @default(0) @db.Decimal(10, 2)
-  valorAPagar    Decimal   @default(0) @db.Decimal(10, 2)
-  carros         Carro[]   @relation("PassageirosCarro")
-  itensBuscando  Item[]    @relation("ItensBuscadosPorPessoa")
-  itensDivididos Item[]    @relation("DivisaoItemPessoa")
-  eventoId       String?
-  evento         Evento?   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
-  alteradoPor    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id               String           @id @default(uuid())
+  nome             String
+  diaChegada       String
+  horarioChegada   String
+  diaSaida         String
+  horarioSaida     String
+  dormir           Boolean          @default(false)
+  valorPago        Decimal          @default(0) @db.Decimal(10, 2)
+  valorAPagar      Decimal          @default(0) @db.Decimal(10, 2)
+  carros           Carro[]          @relation("PassageirosCarro")
+  itensBuscando    Item[]           @relation("ItensBuscadosPorPessoa")
+  itensDivididos   Item[]           @relation("DivisaoItemPessoa")
+  gastosAdicionais GastoAdicional[] @relation("GastoAdicionalPessoa")
+  eventoId         String?
+  evento           Evento?          @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  alteradoPor      String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   @@index([eventoId])
   @@map("pessoas")
 }
 
 model Carro {
-  id          String    @id @default(uuid())
+  id          String   @id @default(uuid())
   motorista   String
   vagas       Int
   saidaDia    String
   saidaHora   String
-  passageiros Pessoa[]  @relation("PassageirosCarro")
+  passageiros Pessoa[] @relation("PassageirosCarro")
   eventoId    String?
-  evento      Evento?   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  evento      Evento?  @relation(fields: [eventoId], references: [id], onDelete: Cascade)
   alteradoPor String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@index([eventoId])
   @@map("carros")
 }
 
 model Refeicao {
-  id                String    @id @default(uuid())
+  id                String   @id @default(uuid())
   nome              String
   dia               String
   quantidadePessoas Int
   itens             Item[]
   eventoId          String?
-  evento            Evento?   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  evento            Evento?  @relation(fields: [eventoId], references: [id], onDelete: Cascade)
   alteradoPor       String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@index([eventoId])
   @@map("refeicoes")
+}
+
+model GastoAdicional {
+  id          String   @id @default(uuid())
+  nome        String
+  valor       Decimal  @db.Decimal(10, 2)
+  pagoPor     Pessoa[] @relation("GastoAdicionalPessoa")
+  eventoId    String
+  evento      Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  alteradoPor String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([eventoId])
+  @@map("gastos_adicionais")
 }
