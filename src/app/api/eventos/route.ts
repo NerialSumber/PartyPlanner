@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
-import { ensureSeedUsers } from "@/lib/seed-users";
 
 const eventoInclude = {
   criadoPor: { select: { id: true, apelido: true } },
@@ -28,7 +27,6 @@ async function gestoresValidos(ids: string[]) {
 
 export async function GET() {
   try {
-    await ensureSeedUsers();
     const eventos = await prisma.evento.findMany({
       include: eventoInclude,
       orderBy: { createdAt: "desc" },
@@ -45,7 +43,6 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await ensureSeedUsers();
     const auth = await requireUser();
     if (!auth.user) return auth.response;
 
