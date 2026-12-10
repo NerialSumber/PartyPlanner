@@ -6,41 +6,74 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/components/session-provider";
 import { Button, Card, TextField } from "@/components/ui";
 
-const EXEMPLOS = [
-  { apelido: "Ana", senha: "ana123" },
-  { apelido: "Bruno", senha: "bruno123" },
-  { apelido: "Carla", senha: "carla123" },
-];
+type Modo = "criar" | "entrar";
 
 export default function EntrarPage() {
   const router = useRouter();
   const { user, refresh } = useSession();
+  const [modo, setModo] = useState<Modo>("criar");
   const [apelido, setApelido] = useState("");
   const [senha, setSenha] = useState("");
+  const [confirmar, setConfirmar] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+
+  function trocarModo(proximo: Modo) {
+    setModo(proximo);
+    setErro("");
+    setSenha("");
+    setConfirmar("");
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setErro("");
+
+    if (modo === "criar") {
+      if (apelido.trim().length < 2) {
+        setErro("O apelido precisa ter entre 2 e 32 caracteres.");
+        return;
+      }
+      if (senha.length < 4) {
+        setErro("A senha precisa ter pelo menos 4 caracteres.");
+        return;
+      }
+      if (senha !== confirmar) {
+        setErro("As senhas não conferem.");
+        return;
+      }
+    }
+
     setEnviando(true);
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apelido, senha }),
-      });
+      const res = await fetch(
+        modo === "criar" ? "/api/auth/register" : "/api/auth/login",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ apelido, senha }),
+        },
+      );
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {
           error?: string;
         } | null;
-        setErro(data?.error ?? "Não foi possível entrar.");
+        setErro(
+          data?.error ??
+            (modo === "criar"
+              ? "Não foi possível criar o apelido."
+              : "Não foi possível entrar."),
+        );
         return;
       }
       await refresh();
       router.push("/");
     } catch {
-      setErro("Não foi possível entrar.");
+      setErro(
+        modo === "criar"
+          ? "Não foi possível criar o apelido."
+          : "Não foi possível entrar.",
+      );
     } finally {
       setEnviando(false);
     }
@@ -56,10 +89,31 @@ export default function EntrarPage() {
           >
             ← Voltar para os eventos
           </Link>
-          <h1 className="text-2xl font-bold text-gray-900">Entrar</h1>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {modo === "criar" ? "Criar apelido" : "Entrar"}
+          </h1>
           <p className="text-sm text-gray-600">
-            Use seu apelido e senha. Não há e-mail nem recuperação de senha.
+            {modo === "criar"
+              ? "Escolha um apelido e uma senha. Não há e-mail."
+              : "Use o apelido e a senha que você criou."}
           </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            variant={modo === "criar" ? "primary" : "secondary"}
+            onClick={() => trocarModo("criar")}
+          >
+            Criar apelido
+          </Button>
+          <Button
+            type="button"
+            variant={modo === "entrar" ? "primary" : "secondary"}
+            onClick={() => trocarModo("entrar")}
+          >
+            Entrar
+          </Button>
         </div>
 
         <Card>
@@ -69,33 +123,31 @@ export default function EntrarPage() {
               value={apelido}
               onChange={(event) => setApelido(event.target.value)}
               autoComplete="username"
+              maxLength={32}
             />
             <TextField
               label="Senha"
               type="password"
               value={senha}
               onChange={(event) => setSenha(event.target.value)}
-              autoComplete="current-password"
+              autoComplete={
+                modo === "criar" ? "new-password" : "current-password"
+              }
             />
+            {modo === "criar" && (
+              <TextField
+                label="Confirmar senha"
+                type="password"
+                value={confirmar}
+                onChange={(event) => setConfirmar(event.target.value)}
+                autoComplete="new-password"
+              />
+            )}
             {erro && <p className="text-sm text-red-600">{erro}</p>}
             <Button type="submit" isLoading={enviando} className="w-full">
-              Entrar
+              {modo === "criar" ? "Criar e entrar" : "Entrar"}
             </Button>
           </form>
-        </Card>
-
-        <Card className="space-y-2">
-          <p className="text-sm font-medium text-gray-900">
-            Apelidos para experimentar
-          </p>
-          <ul className="space-y-1 text-sm text-gray-600">
-            {EXEMPLOS.map((conta) => (
-              <li key={conta.apelido}>
-                <strong className="text-gray-800">{conta.apelido}</strong> —
-                senha {conta.senha}
-              </li>
-            ))}
-          </ul>
         </Card>
 
         {user && (

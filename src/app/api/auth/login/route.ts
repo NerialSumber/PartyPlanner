@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { ensureSeedUsers } from "@/lib/seed-users";
 import { setSessionCookie, verifyPassword } from "@/lib/session";
 
 const loginSchema = z.object({
@@ -11,7 +10,6 @@ const loginSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    await ensureSeedUsers();
     const body = await request.json();
     const parsed = loginSchema.safeParse(body);
 

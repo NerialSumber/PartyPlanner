@@ -113,7 +113,7 @@ export default function HomePage() {
             </Button>
           ) : (
             <Link href="/entrar">
-              <Button type="button">Entrar para criar</Button>
+              <Button type="button">Criar apelido</Button>
             </Link>
           )}
         </div>
@@ -151,7 +151,7 @@ export default function HomePage() {
             <p className="text-sm text-gray-600">Nenhum evento criado ainda.</p>
             {!user && (
               <p className="text-sm text-gray-500">
-                Entre com um apelido para criar o primeiro.
+                Crie um apelido para criar o primeiro.
               </p>
             )}
           </Card>
