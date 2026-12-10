@@ -9,9 +9,10 @@ import { AlteradoPor } from "@/components/alterado-por";
 import { AvisoSomenteLeitura } from "@/components/aviso-somente-leitura";
 import { useEvento } from "@/components/evento-provider";
 import { Button, Card, Modal, Select, Tabs, TextField } from "@/components/ui";
+import { useDiaAtivo } from "@/components/seletor-dias";
 import { eventoApi } from "@/lib/evento-api";
+import { formatarDia } from "@/lib/datas";
 
-type DiaEvento = "SEXTA" | "SABADO" | "DOMINGO";
 type StatusItem = "COMPRAR" | "COMPRADO" | "BUSCANDO" | "NO_CARRINHO";
 
 interface ItemResumo {
@@ -25,29 +26,15 @@ interface ItemResumo {
 interface RefeicaoDTO {
   id: string;
   nome: string;
-  dia: DiaEvento;
+  dia: string;
   quantidadePessoas: number;
   itens: ItemResumo[];
   alteradoPor?: string | null;
 }
 
-const DIAS_ORDEM: DiaEvento[] = ["SEXTA", "SABADO", "DOMINGO"];
-
-const DIA_LABELS: Record<DiaEvento, string> = {
-  SEXTA: "Sexta",
-  SABADO: "Sábado",
-  DOMINGO: "Domingo",
-};
-
-const DIA_OPTIONS = [
-  { value: "SEXTA", label: "Sexta" },
-  { value: "SABADO", label: "Sábado" },
-  { value: "DOMINGO", label: "Domingo" },
-];
-
 const refeicaoFormSchema = z.object({
   nome: z.string().trim().min(1, "Informe o nome da refeição."),
-  dia: z.enum(["SEXTA", "SABADO", "DOMINGO"]),
+  dia: z.string().min(1, "Escolha uma data do evento."),
   quantidadePessoas: z.coerce
     .number()
     .int("A quantidade de pessoas deve ser um número inteiro.")
@@ -59,7 +46,7 @@ type RefeicaoFormValues = z.infer<typeof refeicaoFormSchema>;
 
 const EMPTY_FORM: RefeicaoFormValues = {
   nome: "",
-  dia: "SEXTA",
+  dia: "",
   quantidadePessoas: 1,
   itemIds: [],
 };
@@ -80,9 +67,9 @@ async function fetchItens(eventoId: string): Promise<ItemResumo[]> {
 
 export default function CardapioPage() {
   const queryClient = useQueryClient();
-  const { eventoId, podeGerenciar } = useEvento();
-
-  const [activeTab, setActiveTab] = useState<DiaEvento>("SEXTA");
+  const { eventoId, evento, podeGerenciar } = useEvento();
+  const dias = evento?.dias ?? [];
+  const { activeTab, setActiveTab } = useDiaAtivo(dias);
   const [buscaIngrediente, setBuscaIngrediente] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRefeicao, setEditingRefeicao] = useState<RefeicaoDTO | null>(
@@ -179,10 +166,14 @@ export default function CardapioPage() {
 
   const refeicoesDoDia = refeicoes.filter((r) => r.dia === activeTab);
 
-  const tabOptions = DIAS_ORDEM.map((dia) => ({
+  const tabOptions = dias.map((dia) => ({
     value: dia,
-    label: DIA_LABELS[dia],
+    label: formatarDia(dia),
     badge: refeicoes.filter((r) => r.dia === dia).length,
+  }));
+  const opcoesDia = dias.map((dia) => ({
+    value: dia,
+    label: formatarDia(dia),
   }));
 
   const itensFiltrados = itensDisponiveis.filter((item) =>
@@ -301,7 +292,7 @@ export default function CardapioPage() {
             </p>
           </div>
 
-          {podeGerenciar && (
+          {podeGerenciar && dias.length > 0 && (
             <Button type="button" onClick={handleOpenCreate}>
               + Nova refeição
             </Button>
@@ -310,11 +301,19 @@ export default function CardapioPage() {
 
         <AvisoSomenteLeitura />
 
-        <Tabs
-          tabs={tabOptions}
-          activeTab={activeTab}
-          onChange={(dia) => setActiveTab(dia)}
-        />
+        {dias.length === 0 && !isLoading && (
+          <Card className="py-8 text-center text-sm text-gray-600">
+            Defina as datas na página do evento. O cardápio usa esses dias.
+          </Card>
+        )}
+
+        {dias.length > 0 && (
+          <Tabs
+            tabs={tabOptions}
+            activeTab={activeTab}
+            onChange={(dia) => setActiveTab(dia)}
+          />
+        )}
 
         {isLoading && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -344,77 +343,85 @@ export default function CardapioPage() {
           </Card>
         )}
 
-        {!isLoading && !isError && refeicoesDoDia.length === 0 && (
-          <Card className="space-y-3 py-10 text-center">
-            <p className="text-sm text-gray-600">
-              Nenhuma refeição cadastrada para {DIA_LABELS[activeTab]}.
-            </p>
-            {podeGerenciar && (
-              <Button type="button" onClick={handleOpenCreate}>
-                Adicionar refeição em {DIA_LABELS[activeTab]}
-              </Button>
-            )}
-          </Card>
-        )}
+        {dias.length > 0 &&
+          !isLoading &&
+          !isError &&
+          refeicoesDoDia.length === 0 && (
+            <Card className="space-y-3 py-10 text-center">
+              <p className="text-sm text-gray-600">
+                Nenhuma refeição cadastrada para {formatarDia(activeTab)}.
+              </p>
+              {podeGerenciar && (
+                <Button type="button" onClick={handleOpenCreate}>
+                  Adicionar refeição em {formatarDia(activeTab)}
+                </Button>
+              )}
+            </Card>
+          )}
 
-        {!isLoading && !isError && refeicoesDoDia.length > 0 && (
-          <section
-            aria-label={`Refeições - ${DIA_LABELS[activeTab]}`}
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            {refeicoesDoDia.map((refeicao) => (
-              <Card
-                key={refeicao.id}
-                onClick={
-                  podeGerenciar ? () => handleOpenEdit(refeicao) : undefined
-                }
-                className="flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-base leading-snug font-semibold text-gray-900">
-                      {refeicao.nome}
-                    </h2>
-                    <span className="shrink-0 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-medium text-orange-700">
-                      {refeicao.quantidadePessoas}{" "}
-                      {refeicao.quantidadePessoas === 1 ? "pessoa" : "pessoas"}
+        {dias.length > 0 &&
+          !isLoading &&
+          !isError &&
+          refeicoesDoDia.length > 0 && (
+            <section
+              aria-label={`Refeições - ${formatarDia(activeTab)}`}
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {refeicoesDoDia.map((refeicao) => (
+                <Card
+                  key={refeicao.id}
+                  onClick={
+                    podeGerenciar ? () => handleOpenEdit(refeicao) : undefined
+                  }
+                  className="flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="text-base leading-snug font-semibold text-gray-900">
+                        {refeicao.nome}
+                      </h2>
+                      <span className="shrink-0 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-medium text-orange-700">
+                        {refeicao.quantidadePessoas}{" "}
+                        {refeicao.quantidadePessoas === 1
+                          ? "pessoa"
+                          : "pessoas"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">
+                        Ingredientes / Itens ({refeicao.itens.length})
+                      </p>
+                      {refeicao.itens.length === 0 ? (
+                        <p className="text-xs text-gray-400 italic">
+                          Nenhum ingrediente selecionado
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {refeicao.itens.map((item) => (
+                            <span
+                              key={item.id}
+                              className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
+                            >
+                              {item.nome} ({item.quantidade})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <AlteradoPor apelido={refeicao.alteradoPor} />
+                  <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs font-medium text-indigo-600">
+                    <span>{formatarDia(refeicao.dia)}</span>
+                    <span>
+                      {podeGerenciar ? "Editar / Excluir" : "Somente consulta"}
                     </span>
                   </div>
-
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">
-                      Ingredientes / Itens ({refeicao.itens.length})
-                    </p>
-                    {refeicao.itens.length === 0 ? (
-                      <p className="text-xs text-gray-400 italic">
-                        Nenhum ingrediente selecionado
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-1.5">
-                        {refeicao.itens.map((item) => (
-                          <span
-                            key={item.id}
-                            className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
-                          >
-                            {item.nome} ({item.quantidade})
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <AlteradoPor apelido={refeicao.alteradoPor} />
-                <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs font-medium text-indigo-600">
-                  <span>{DIA_LABELS[refeicao.dia]}</span>
-                  <span>
-                    {podeGerenciar ? "Editar / Excluir" : "Somente consulta"}
-                  </span>
-                </div>
-              </Card>
-            ))}
-          </section>
-        )}
+                </Card>
+              ))}
+            </section>
+          )}
       </div>
 
       <Modal
@@ -471,11 +478,9 @@ export default function CardapioPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Dia"
-              options={DIA_OPTIONS}
+              options={opcoesDia}
               value={formData.dia}
-              onChange={(e) =>
-                handleFieldChange("dia", e.target.value as DiaEvento)
-              }
+              onChange={(e) => handleFieldChange("dia", e.target.value)}
               error={errors.dia}
             />
 

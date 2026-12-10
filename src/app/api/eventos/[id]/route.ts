@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireGestor } from "@/lib/access";
+import { aplicarDias } from "@/lib/dias";
 import { prisma } from "@/lib/prisma";
 
 const eventoInclude = {
@@ -14,6 +15,14 @@ const eventoInclude = {
 const updateEventoSchema = z.object({
   nome: z.string().trim().min(1).max(80).optional(),
   gestorIds: z.array(z.string().uuid()).optional(),
+  dias: z
+    .array(
+      z.object({
+        de: z.string().nullable(),
+        data: z.string(),
+      }),
+    )
+    .optional(),
 });
 
 async function gestoresValidos(ids: string[]) {
@@ -94,6 +103,11 @@ export async function PATCH(
           { status: 400 },
         );
       }
+    }
+
+    if (parsed.data.dias) {
+      const diasInvalidos = await aplicarDias(id, parsed.data.dias);
+      if (diasInvalidos) return diasInvalidos;
     }
 
     const evento = await prisma.evento.update({

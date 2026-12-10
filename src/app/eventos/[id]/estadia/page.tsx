@@ -9,16 +9,16 @@ import { AlteradoPor } from "@/components/alterado-por";
 import { AvisoSomenteLeitura } from "@/components/aviso-somente-leitura";
 import { useEvento } from "@/components/evento-provider";
 import { Button, Card, Modal, Select, Tabs, TextField } from "@/components/ui";
+import { useDiaAtivo } from "@/components/seletor-dias";
 import { eventoApi } from "@/lib/evento-api";
-
-type DiaEvento = "SEXTA" | "SABADO" | "DOMINGO";
+import { formatarDia } from "@/lib/datas";
 
 interface PessoaDTO {
   id: string;
   nome: string;
-  diaChegada: DiaEvento;
+  diaChegada: string;
   horarioChegada: string;
-  diaSaida: DiaEvento;
+  diaSaida: string;
   horarioSaida: string;
   dormir: boolean;
   valorPago: number;
@@ -26,26 +26,12 @@ interface PessoaDTO {
   alteradoPor?: string | null;
 }
 
-const DIAS_ORDEM: DiaEvento[] = ["SEXTA", "SABADO", "DOMINGO"];
-
-const DIA_LABELS: Record<DiaEvento, string> = {
-  SEXTA: "Sexta",
-  SABADO: "Sábado",
-  DOMINGO: "Domingo",
-};
-
-const DIA_OPTIONS = [
-  { value: "SEXTA", label: "Sexta" },
-  { value: "SABADO", label: "Sábado" },
-  { value: "DOMINGO", label: "Domingo" },
-];
-
 const pessoaFormSchema = z
   .object({
     nome: z.string().trim().min(1, "Informe o nome da pessoa."),
-    diaChegada: z.enum(["SEXTA", "SABADO", "DOMINGO"]),
+    diaChegada: z.string().min(1, "Escolha a data de chegada."),
     horarioChegada: z.string().trim().min(1, "Informe o horário de chegada."),
-    diaSaida: z.enum(["SEXTA", "SABADO", "DOMINGO"]),
+    diaSaida: z.string().min(1, "Escolha a data de saída."),
     horarioSaida: z.string().trim().min(1, "Informe o horário de saída."),
     dormir: z.boolean(),
     valorPago: z.coerce.number().min(0, "O valor pago não pode ser negativo."),
@@ -54,10 +40,7 @@ const pessoaFormSchema = z
       .min(0, "O valor a pagar não pode ser negativo."),
   })
   .superRefine((data, ctx) => {
-    const idxChegada = DIAS_ORDEM.indexOf(data.diaChegada);
-    const idxSaida = DIAS_ORDEM.indexOf(data.diaSaida);
-
-    if (idxSaida < idxChegada) {
+    if (data.diaSaida < data.diaChegada) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["diaSaida"],
@@ -70,29 +53,33 @@ type PessoaFormValues = z.infer<typeof pessoaFormSchema>;
 
 const EMPTY_FORM: PessoaFormValues = {
   nome: "",
-  diaChegada: "SEXTA",
+  diaChegada: "",
   horarioChegada: "18:00",
-  diaSaida: "DOMINGO",
+  diaSaida: "",
   horarioSaida: "16:00",
   dormir: true,
   valorPago: 0,
   valorAPagar: 0,
 };
 
-function pessoaParticipaNoDia(pessoa: PessoaDTO, diaAtivo: DiaEvento): boolean {
-  const idxAtivo = DIAS_ORDEM.indexOf(diaAtivo);
-  const idxChegada = DIAS_ORDEM.indexOf(pessoa.diaChegada);
-  const idxSaida = DIAS_ORDEM.indexOf(pessoa.diaSaida);
+function pessoaParticipaNoDia(
+  pessoa: PessoaDTO,
+  diaAtivo: string,
+  dias: string[],
+): boolean {
+  const idxAtivo = dias.indexOf(diaAtivo);
+  const idxChegada = dias.indexOf(pessoa.diaChegada);
+  const idxSaida = dias.indexOf(pessoa.diaSaida);
 
-  if (idxChegada === -1 || idxSaida === -1) return false;
+  if (idxAtivo === -1 || idxChegada === -1 || idxSaida === -1) return false;
   if (idxSaida < idxChegada) return pessoa.diaChegada === diaAtivo;
 
   return idxAtivo >= idxChegada && idxAtivo <= idxSaida;
 }
 
-function contarDiasEstadia(pessoa: PessoaDTO): number {
-  const idxChegada = DIAS_ORDEM.indexOf(pessoa.diaChegada);
-  const idxSaida = DIAS_ORDEM.indexOf(pessoa.diaSaida);
+function contarDiasEstadia(pessoa: PessoaDTO, dias: string[]): number {
+  const idxChegada = dias.indexOf(pessoa.diaChegada);
+  const idxSaida = dias.indexOf(pessoa.diaSaida);
   if (idxChegada === -1 || idxSaida === -1 || idxSaida < idxChegada) return 1;
   return idxSaida - idxChegada + 1;
 }
@@ -114,9 +101,9 @@ async function fetchPessoas(eventoId: string): Promise<PessoaDTO[]> {
 
 export default function EstadiaPage() {
   const queryClient = useQueryClient();
-  const { eventoId, podeGerenciar } = useEvento();
-
-  const [activeTab, setActiveTab] = useState<DiaEvento>("SEXTA");
+  const { eventoId, evento, podeGerenciar } = useEvento();
+  const dias = evento?.dias ?? [];
+  const { activeTab, setActiveTab } = useDiaAtivo(dias);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPessoa, setEditingPessoa] = useState<PessoaDTO | null>(null);
   const [formData, setFormData] = useState<PessoaFormValues>(EMPTY_FORM);
@@ -204,13 +191,17 @@ export default function EstadiaPage() {
     deleteMutation.isPending;
 
   const pessoasDoDia = pessoas.filter((p) =>
-    pessoaParticipaNoDia(p, activeTab),
+    pessoaParticipaNoDia(p, activeTab, dias),
   );
 
-  const tabOptions = DIAS_ORDEM.map((dia) => ({
+  const tabOptions = dias.map((dia) => ({
     value: dia,
-    label: DIA_LABELS[dia],
-    badge: pessoas.filter((p) => pessoaParticipaNoDia(p, dia)).length,
+    label: formatarDia(dia),
+    badge: pessoas.filter((p) => pessoaParticipaNoDia(p, dia, dias)).length,
+  }));
+  const opcoesDia = dias.map((dia) => ({
+    value: dia,
+    label: formatarDia(dia),
   }));
 
   function handleOpenCreate() {
@@ -317,7 +308,7 @@ export default function EstadiaPage() {
             </p>
           </div>
 
-          {podeGerenciar && (
+          {podeGerenciar && dias.length > 0 && (
             <Button type="button" onClick={handleOpenCreate}>
               + Adicionar pessoa
             </Button>
@@ -326,11 +317,19 @@ export default function EstadiaPage() {
 
         <AvisoSomenteLeitura />
 
-        <Tabs
-          tabs={tabOptions}
-          activeTab={activeTab}
-          onChange={(dia) => setActiveTab(dia)}
-        />
+        {dias.length === 0 && !isLoading && (
+          <Card className="py-8 text-center text-sm text-gray-600">
+            Defina as datas na página do evento. A estadia usa esses dias.
+          </Card>
+        )}
+
+        {dias.length > 0 && (
+          <Tabs
+            tabs={tabOptions}
+            activeTab={activeTab}
+            onChange={(dia) => setActiveTab(dia)}
+          />
+        )}
 
         {isLoading && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -360,92 +359,99 @@ export default function EstadiaPage() {
           </Card>
         )}
 
-        {!isLoading && !isError && pessoasDoDia.length === 0 && (
-          <Card className="space-y-3 py-10 text-center">
-            <p className="text-sm text-gray-600">
-              Nenhuma pessoa registrada para {DIA_LABELS[activeTab]}.
-            </p>
-            {podeGerenciar && (
-              <Button type="button" onClick={handleOpenCreate}>
-                Adicionar pessoa em {DIA_LABELS[activeTab]}
-              </Button>
-            )}
-          </Card>
-        )}
+        {dias.length > 0 &&
+          !isLoading &&
+          !isError &&
+          pessoasDoDia.length === 0 && (
+            <Card className="space-y-3 py-10 text-center">
+              <p className="text-sm text-gray-600">
+                Nenhuma pessoa registrada para {formatarDia(activeTab)}.
+              </p>
+              {podeGerenciar && (
+                <Button type="button" onClick={handleOpenCreate}>
+                  Adicionar pessoa em {formatarDia(activeTab)}
+                </Button>
+              )}
+            </Card>
+          )}
 
-        {!isLoading && !isError && pessoasDoDia.length > 0 && (
-          <section
-            aria-label={`Pessoas na estadia - ${DIA_LABELS[activeTab]}`}
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            {pessoasDoDia.map((pessoa) => {
-              const totalDias = contarDiasEstadia(pessoa);
+        {dias.length > 0 &&
+          !isLoading &&
+          !isError &&
+          pessoasDoDia.length > 0 && (
+            <section
+              aria-label={`Pessoas na estadia - ${formatarDia(activeTab)}`}
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {pessoasDoDia.map((pessoa) => {
+                const totalDias = contarDiasEstadia(pessoa, dias);
 
-              return (
-                <Card
-                  key={pessoa.id}
-                  onClick={
-                    podeGerenciar ? () => handleOpenEdit(pessoa) : undefined
-                  }
-                  className="flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="text-base font-semibold text-gray-900">
-                        {pessoa.nome}
-                      </h2>
-                      <span className="shrink-0 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-                        {totalDias} {totalDias === 1 ? "dia" : "dias"}
+                return (
+                  <Card
+                    key={pessoa.id}
+                    onClick={
+                      podeGerenciar ? () => handleOpenEdit(pessoa) : undefined
+                    }
+                    className="flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <h2 className="text-base font-semibold text-gray-900">
+                          {pessoa.nome}
+                        </h2>
+                        <span className="shrink-0 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
+                          {totalDias} {totalDias === 1 ? "dia" : "dias"}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1 text-xs text-gray-600">
+                        <p>
+                          <strong className="text-gray-800">Chegada:</strong>{" "}
+                          {formatarDia(pessoa.diaChegada)} às{" "}
+                          {pessoa.horarioChegada}
+                        </p>
+                        <p>
+                          <strong className="text-gray-800">Saída:</strong>{" "}
+                          {formatarDia(pessoa.diaSaida)} às{" "}
+                          {pessoa.horarioSaida}
+                        </p>
+                      </div>
+
+                      <div>
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            pessoa.dormir
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-gray-100 text-gray-700"
+                          }`}
+                        >
+                          {pessoa.dormir
+                            ? "Vai dormir no local"
+                            : "Não dorme no local"}
+                        </span>
+                      </div>
+                      <AlteradoPor apelido={pessoa.alteradoPor} />
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs">
+                      <span className="text-gray-600">
+                        Pago:{" "}
+                        <strong className="text-emerald-700">
+                          {formatCurrency(pessoa.valorPago)}
+                        </strong>
+                      </span>
+                      <span className="text-gray-600">
+                        A pagar:{" "}
+                        <strong className="text-gray-900">
+                          {formatCurrency(pessoa.valorAPagar)}
+                        </strong>
                       </span>
                     </div>
-
-                    <div className="space-y-1 text-xs text-gray-600">
-                      <p>
-                        <strong className="text-gray-800">Chegada:</strong>{" "}
-                        {DIA_LABELS[pessoa.diaChegada]} às{" "}
-                        {pessoa.horarioChegada}
-                      </p>
-                      <p>
-                        <strong className="text-gray-800">Saída:</strong>{" "}
-                        {DIA_LABELS[pessoa.diaSaida]} às {pessoa.horarioSaida}
-                      </p>
-                    </div>
-
-                    <div>
-                      <span
-                        className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          pessoa.dormir
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-gray-100 text-gray-700"
-                        }`}
-                      >
-                        {pessoa.dormir
-                          ? "Vai dormir no local"
-                          : "Não dorme no local"}
-                      </span>
-                    </div>
-                    <AlteradoPor apelido={pessoa.alteradoPor} />
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs">
-                    <span className="text-gray-600">
-                      Pago:{" "}
-                      <strong className="text-emerald-700">
-                        {formatCurrency(pessoa.valorPago)}
-                      </strong>
-                    </span>
-                    <span className="text-gray-600">
-                      A pagar:{" "}
-                      <strong className="text-gray-900">
-                        {formatCurrency(pessoa.valorAPagar)}
-                      </strong>
-                    </span>
-                  </div>
-                </Card>
-              );
-            })}
-          </section>
-        )}
+                  </Card>
+                );
+              })}
+            </section>
+          )}
       </div>
 
       <Modal
@@ -505,11 +511,9 @@ export default function EstadiaPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Dia da chegada"
-              options={DIA_OPTIONS}
+              options={opcoesDia}
               value={formData.diaChegada}
-              onChange={(e) =>
-                handleFieldChange("diaChegada", e.target.value as DiaEvento)
-              }
+              onChange={(e) => handleFieldChange("diaChegada", e.target.value)}
               error={errors.diaChegada}
             />
 
@@ -527,11 +531,9 @@ export default function EstadiaPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Dia da saída"
-              options={DIA_OPTIONS}
+              options={opcoesDia}
               value={formData.diaSaida}
-              onChange={(e) =>
-                handleFieldChange("diaSaida", e.target.value as DiaEvento)
-              }
+              onChange={(e) => handleFieldChange("diaSaida", e.target.value)}
               error={errors.diaSaida}
             />
 

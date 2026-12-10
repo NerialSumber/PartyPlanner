@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { marcarEvento, requireGestor } from "@/lib/access";
+import { dataIsoSchema, diaPermitido } from "@/lib/dias";
 import { itensNoEvento } from "@/lib/evento-dados";
 import { prisma } from "@/lib/prisma";
 
 const updateRefeicaoSchema = z.object({
   nome: z.string().trim().min(1).optional(),
-  dia: z.enum(["SEXTA", "SABADO", "DOMINGO"]).optional(),
+  dia: dataIsoSchema.optional(),
   quantidadePessoas: z.coerce.number().int().min(1).optional(),
   itemIds: z.array(z.string().uuid()).optional(),
 });
@@ -51,6 +52,11 @@ export async function PATCH(
         { error: "Dados inválidos.", issues: parsed.error.issues },
         { status: 400 },
       );
+    }
+
+    if (parsed.data.dia) {
+      const diaNegado = await diaPermitido(id, parsed.data.dia);
+      if (diaNegado) return diaNegado;
     }
 
     const { itemIds, ...rest } = parsed.data;

@@ -10,18 +10,17 @@ import { AvisoSomenteLeitura } from "@/components/aviso-somente-leitura";
 import { useEvento } from "@/components/evento-provider";
 import { Button, Card, Modal, Select, Tabs, TextField } from "@/components/ui";
 import { eventoApi } from "@/lib/evento-api";
+import { formatarDia } from "@/lib/datas";
 
 type AbaFinanceiro = "ESTADIA" | "MERCADO" | "ESPETO" | "ETC";
 type CategoriaItem = "MERCADO" | "ESPETO" | "ETC";
 type StatusItem = "COMPRAR" | "COMPRADO" | "BUSCANDO" | "NO_CARRINHO";
-type DiaEvento = "SEXTA" | "SABADO" | "DOMINGO";
-
 interface PessoaDTO {
   id: string;
   nome: string;
-  diaChegada: DiaEvento;
+  diaChegada: string;
   horarioChegada: string;
-  diaSaida: DiaEvento;
+  diaSaida: string;
   horarioSaida: string;
   dormir: boolean;
   valorPago: number;
@@ -47,12 +46,6 @@ const ABAS_FINANCEIRO = [
   { value: "ESPETO" as const, label: "Espeto" },
   { value: "ETC" as const, label: "Etc" },
 ];
-
-const DIA_LABELS: Record<DiaEvento, string> = {
-  SEXTA: "Sexta",
-  SABADO: "Sábado",
-  DOMINGO: "Domingo",
-};
 
 const itemFinanceiroSchema = z.object({
   nome: z.string().trim().min(1, "Informe o nome do item."),
@@ -698,8 +691,8 @@ export default function FinanceiroPage() {
                       </h2>
                       <AlteradoPor apelido={pessoa.alteradoPor} />
                       <p className="mt-0.5 text-xs text-gray-500">
-                        {DIA_LABELS[pessoa.diaChegada]} →{" "}
-                        {DIA_LABELS[pessoa.diaSaida]}
+                        {formatarDia(pessoa.diaChegada)} →{" "}
+                        {formatarDia(pessoa.diaSaida)}
                       </p>
                     </div>
 
@@ -769,9 +762,9 @@ export default function FinanceiroPage() {
         {selectedPessoa && (
           <div className="space-y-4">
             <p className="text-sm text-gray-600">
-              Período: <strong>{DIA_LABELS[selectedPessoa.diaChegada]}</strong>{" "}
+              Período: <strong>{formatarDia(selectedPessoa.diaChegada)}</strong>{" "}
               ({selectedPessoa.horarioChegada}) até{" "}
-              <strong>{DIA_LABELS[selectedPessoa.diaSaida]}</strong> (
+              <strong>{formatarDia(selectedPessoa.diaSaida)}</strong> (
               {selectedPessoa.horarioSaida}).
             </p>
 

@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { garantirEvento, marcarEvento, requireGestor } from "@/lib/access";
 import { itensNoEvento } from "@/lib/evento-dados";
+import { dataIsoSchema, diaPermitido } from "@/lib/dias";
 import { prisma } from "@/lib/prisma";
 
 const refeicaoSchema = z.object({
   nome: z.string().trim().min(1),
-  dia: z.enum(["SEXTA", "SABADO", "DOMINGO"]),
+  dia: dataIsoSchema,
   quantidadePessoas: z.coerce.number().int().min(1),
   itemIds: z.array(z.string().uuid()).default([]),
 });
@@ -66,6 +67,9 @@ export async function POST(
         { status: 400 },
       );
     }
+
+    const diaNegado = await diaPermitido(id, parsed.data.dia);
+    if (diaNegado) return diaNegado;
 
     const { itemIds, ...rest } = parsed.data;
     if (!(await itensNoEvento(id, itemIds))) {

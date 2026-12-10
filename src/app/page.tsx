@@ -6,10 +6,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import { AlteradoPor } from "@/components/alterado-por";
+import {
+  dataDeHoje,
+  novoDia,
+  SeletorDias,
+  type DiaEdicao,
+} from "@/components/seletor-dias";
 import { SeletorGestores } from "@/components/seletor-gestores";
 import { useSession } from "@/components/session-provider";
 import { Button, Card, Modal, TextField } from "@/components/ui";
 import type { EventoDTO, PerfilResumo } from "@/lib/evento-api";
+import { resumirDias } from "@/lib/datas";
 
 async function fetchEventos(): Promise<EventoDTO[]> {
   const res = await fetch("/api/eventos", { cache: "no-store" });
@@ -30,7 +37,9 @@ export default function HomePage() {
   const [aberto, setAberto] = useState(false);
   const [nome, setNome] = useState("");
   const [gestorIds, setGestorIds] = useState<string[]>([]);
+  const [dias, setDias] = useState<DiaEdicao[]>([]);
   const [erroNome, setErroNome] = useState("");
+  const [erroDias, setErroDias] = useState("");
 
   const {
     data: eventos = [],
@@ -52,7 +61,11 @@ export default function HomePage() {
       const res = await fetch("/api/eventos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome, gestorIds }),
+        body: JSON.stringify({
+          nome,
+          gestorIds,
+          dias: dias.map((dia) => dia.data),
+        }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => null)) as {
@@ -80,17 +93,28 @@ export default function HomePage() {
   function abrirCriacao() {
     setNome("");
     setErroNome("");
+    setErroDias("");
+    setDias([novoDia(dataDeHoje())]);
     setGestorIds(user ? [user.id] : []);
     setAberto(true);
   }
 
   function salvar(event: React.FormEvent) {
     event.preventDefault();
+    const datas = dias.map((dia) => dia.data);
+    let erro = "";
     if (!nome.trim()) {
       setErroNome("Informe o nome do evento.");
-      return;
+    } else {
+      setErroNome("");
     }
-    setErroNome("");
+    if (datas.some((data) => !data)) {
+      erro = "Informe todas as datas.";
+    } else if (new Set(datas).size !== datas.length) {
+      erro = "Não repita a mesma data.";
+    }
+    setErroDias(erro);
+    if (!nome.trim() || erro) return;
     criar.mutate();
   }
 
@@ -174,6 +198,9 @@ export default function HomePage() {
                       {evento.nome}
                     </h2>
                     <p className="text-sm text-gray-600">
+                      {resumirDias(evento.dias ?? [])}
+                    </p>
+                    <p className="text-sm text-gray-600">
                       Pode gerenciar:{" "}
                       <span className="font-medium text-gray-800">
                         {evento.gestores
@@ -231,6 +258,10 @@ export default function HomePage() {
             error={erroNome}
             onChange={(event) => setNome(event.target.value)}
           />
+          <div className="space-y-1">
+            <SeletorDias dias={dias} onChange={setDias} />
+            {erroDias && <p className="text-xs text-red-600">{erroDias}</p>}
+          </div>
           {perfis.length === 0 ? (
             <p className="text-sm text-gray-500">Carregando apelidos...</p>
           ) : (

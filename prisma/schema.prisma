@@ -14,12 +14,6 @@ enum StatusItem {
   NO_CARRINHO
 }
 
-enum DiaEvento {
-  SEXTA
-  SABADO
-  DOMINGO
-}
-
 enum CategoriaItem {
   MERCADO
   ESPETO
@@ -40,6 +34,7 @@ model Usuario {
 model Evento {
   id          String    @id @default(uuid())
   nome        String
+  dias        String[]  @default([])
   criadoPorId String
   criadoPor   Usuario   @relation("CriadorEvento", fields: [criadoPorId], references: [id])
   gestores    Usuario[] @relation("GestoresEvento")
@@ -78,9 +73,9 @@ model Item {
 model Pessoa {
   id             String    @id @default(uuid())
   nome           String
-  diaChegada     DiaEvento
+  diaChegada     String
   horarioChegada String
-  diaSaida       DiaEvento
+  diaSaida       String
   horarioSaida   String
   dormir         Boolean   @default(false)
   valorPago      Decimal   @default(0) @db.Decimal(10, 2)
@@ -102,7 +97,7 @@ model Carro {
   id          String    @id @default(uuid())
   motorista   String
   vagas       Int
-  saidaDia    DiaEvento
+  saidaDia    String
   saidaHora   String
   passageiros Pessoa[]  @relation("PassageirosCarro")
   eventoId    String?
@@ -118,7 +113,7 @@ model Carro {
 model Refeicao {
   id                String    @id @default(uuid())
   nome              String
-  dia               DiaEvento
+  dia               String
   quantidadePessoas Int
   itens             Item[]
   eventoId          String?

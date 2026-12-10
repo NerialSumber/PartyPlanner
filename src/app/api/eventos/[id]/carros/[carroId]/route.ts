@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { marcarEvento, requireGestor } from "@/lib/access";
+import { dataIsoSchema, diaPermitido } from "@/lib/dias";
 import { pessoasNoEvento } from "@/lib/evento-dados";
 import { prisma } from "@/lib/prisma";
 
 const updateCarroSchema = z.object({
   motorista: z.string().trim().min(1).optional(),
   vagas: z.coerce.number().int().min(0).optional(),
-  saidaDia: z.enum(["SEXTA", "SABADO", "DOMINGO"]).optional(),
+  saidaDia: dataIsoSchema.optional(),
   saidaHora: z.string().trim().min(1).optional(),
   passageiroIds: z.array(z.string().uuid()).optional(),
 });
@@ -43,6 +44,11 @@ export async function PATCH(
         { error: "Dados inválidos.", issues: parsed.error.issues },
         { status: 400 },
       );
+    }
+
+    if (parsed.data.saidaDia) {
+      const diaNegado = await diaPermitido(id, parsed.data.saidaDia);
+      if (diaNegado) return diaNegado;
     }
 
     const { passageiroIds, ...rest } = parsed.data;

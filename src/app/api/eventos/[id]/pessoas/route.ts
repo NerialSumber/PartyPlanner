@@ -1,25 +1,22 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { garantirEvento, marcarEvento, requireGestor } from "@/lib/access";
+import { dataIsoSchema, diaPermitido } from "@/lib/dias";
 import { prisma } from "@/lib/prisma";
-
-const DIAS_ORDEM = ["SEXTA", "SABADO", "DOMINGO"] as const;
 
 const pessoaSchema = z
   .object({
     nome: z.string().trim().min(1),
-    diaChegada: z.enum(DIAS_ORDEM),
+    diaChegada: dataIsoSchema,
     horarioChegada: z.string().trim().min(1),
-    diaSaida: z.enum(DIAS_ORDEM),
+    diaSaida: dataIsoSchema,
     horarioSaida: z.string().trim().min(1),
     dormir: z.boolean().default(false),
     valorPago: z.coerce.number().min(0).default(0),
     valorAPagar: z.coerce.number().min(0).default(0),
   })
   .superRefine((data, ctx) => {
-    if (
-      DIAS_ORDEM.indexOf(data.diaSaida) < DIAS_ORDEM.indexOf(data.diaChegada)
-    ) {
+    if (data.diaSaida < data.diaChegada) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["diaSaida"],
@@ -80,6 +77,13 @@ export async function POST(
         { status: 400 },
       );
     }
+
+    const diaNegado = await diaPermitido(
+      id,
+      parsed.data.diaChegada,
+      parsed.data.diaSaida,
+    );
+    if (diaNegado) return diaNegado;
 
     const novaPessoa = await prisma.pessoa.create({
       data: {
