@@ -31,14 +31,8 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
-Next.js on Vercel needs no extra framework config. The Next.js preset build command is `next build`, which would skip Prisma Client generation. [`vercel.json`](vercel.json) sets the build command to `npm run build` (`prisma generate && next build`). The generated client is gitignored, so it has to be created on every build.
+Next.js on Vercel needs no extra framework config. The Next.js preset build command is `next build`, which would skip Prisma Client generation and the database migrations. [`vercel.json`](vercel.json) sets the build command to `npm run build`: `prisma migrate deploy`, then `prisma generate`, then `next build`. The generated client is gitignored, so it has to be created on every build.
 
-Set `DATABASE_URL` on the Vercel project. That is the only variable the app reads at runtime (`src/lib/prisma.ts`). On Vercel, point it at a pooled Postgres URL so serverless functions do not exhaust direct connections. Apply the schema once, from a machine that has the direct URL:
-
-```bash
-npx prisma migrate deploy
-```
-
-`prisma generate` does not connect to the database, so the build can succeed before `DATABASE_URL` exists. API routes fail until the variable is set and migrations have been applied.
+The Prisma Postgres integration sets `DATABASE_URL` (direct, used by migrations) and `DATABASE_URL_POOLED` (used by the app, with `DATABASE_URL` as the fallback). A deploy creates the tables. Signup fails until that deploy finishes.
 
 Production domains stay public when Deployment Protection is Standard Protection (preview URLs can still ask for a Vercel login). All Deployments protection puts a Vercel login in front of the production URL. Leave that off.

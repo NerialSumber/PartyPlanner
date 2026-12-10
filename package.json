@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "prisma migrate deploy --config prisma7.config.ts && prisma generate --config prisma7.config.ts && next build",
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write .",
