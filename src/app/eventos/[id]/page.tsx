@@ -35,20 +35,12 @@ const AREAS = [
     accentColor: "bg-blue-50 text-blue-600",
   },
   {
-    title: "Mercado",
+    title: "Lista de compras",
     description:
-      "Acompanhe a lista de compras, itens no carrinho e quem está buscando.",
-    href: "mercado",
+      "Cadastre o que comprar, acompanhe o carrinho e o total que ainda falta.",
+    href: "compras",
     icon: "🛒",
     accentColor: "bg-emerald-50 text-emerald-600",
-  },
-  {
-    title: "Itens / Ingredientes",
-    description:
-      "Cadastre e gerencie quantidades, preços e status de todos os itens.",
-    href: "itens",
-    icon: "📦",
-    accentColor: "bg-amber-50 text-amber-600",
   },
   {
     title: "Caronas",
