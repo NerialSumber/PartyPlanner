@@ -14,8 +14,19 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Confra",
+  title: "PartyPlanner",
+  applicationName: "PartyPlanner",
   description: "Organização de confraternização",
+  appleWebApp: {
+    title: "PP",
+  },
+  openGraph: {
+    title: "PartyPlanner",
+    description: "Organização de confraternização",
+    siteName: "PartyPlanner",
+    locale: "pt_BR",
+    type: "website",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
