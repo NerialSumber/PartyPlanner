@@ -18,8 +18,16 @@ export function AppHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-gray-200 bg-white">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <Link href="/" className="text-sm font-semibold text-gray-900">
-          Confra
+        <Link href="/" className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-[11px] font-bold tracking-tight text-white"
+          >
+            PP
+          </span>
+          <span className="truncate text-sm font-semibold text-gray-900">
+            PartyPlanner
+          </span>
         </Link>
         {loading ? (
           <span className="text-xs text-gray-400">...</span>
